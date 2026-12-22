@@ -26,6 +26,7 @@ class Step:
     platforms: tuple = ()   # (왼쪽, 오른쪽, 높이)
     targets: tuple = ()     # target()에 넣을 값들
     owned: tuple = ("constant",)
+    digits: tuple = ()      # 들고 시작할 숫자
 
 
 STEPS = (
@@ -38,6 +39,9 @@ STEPS = (
          platforms=((6, 10, 6.3),), targets=((3, 8, 6.3),), owned=("constant", "linear")),
     Step("W S", "방패 넘기기", "발판에 올라가 일차함수의 a를 −3쯤으로 내려요. 기울기가 −0.5 이하로 내려꽂히면 깨져요.",
          platforms=((-3.6, -1.4, 2.4),), targets=((6, 4.15, 0, True),), owned=("constant", "linear")),
+    Step("K", "숫자 조합", "오른쪽 끝에 서서 K를 여러 번 눌러 3×4 = 12를 만들고 쏴요. "
+         "사인은 a가 커도 총구에서 5칸 앞(x = 5)에서는 높이가 0이에요.",
+         targets=((36, 6.85),), owned=("constant", "sine"), digits=(3, 4)),
     Step("J", "총 든 적", "하얀 고리는 적의 총알이에요. 뛰어서 피하거나 쏴서 없애요.",
          targets=((9, 9, 0, False, True),), owned=("constant", "linear")),
 )
@@ -61,7 +65,8 @@ class Tutorial:
         world, step = self.world, self.step
         world.owned = list(step.owned)
         if world.current not in world.owned:
-            world.current = world.owned[0]
+            world.current = world.owned[-1] if step.digits else world.owned[0]
+        world.digits, world.mix = list(step.digits), 0
         world.platforms = list(step.platforms)
         world.enemies = [target(*values) for values in step.targets]
         world.bullets, world.enemy_shots, world.shots = [], [], []
@@ -78,6 +83,11 @@ class Tutorial:
         world = self.world
         world.hp = C.PLAYER_HP          # 연습에서는 쓰러지지 않는다
         world.items = []
+        if self.step.digits and len(world.digits) < 2 and not world.bullets:
+            world.digits = list(self.step.digits)       # 빗나갔으면 다시 준다
+        if self.step.digits:            # 보통 총알로는 못 잡고 12를 만들어야 잡힌다
+            for enemy in world.enemies:
+                enemy.value = self.step.targets[0][0]
         world.shots = []                # 과열도 없다
         if self.wait > 0:
             self.wait -= dt

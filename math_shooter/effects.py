@@ -107,6 +107,10 @@ class Effects:
                 self.spray(x, y, 40, C.WHITE, 16)
             elif kind == "block":               # 총알이 방패에 튕겨 나간다
                 self.spray(x, y, 5, C.WHITE, 9, (-facing * 6, 4))
+            elif kind == "cool":
+                self.texts.append(["식었다!", x, y, 1.0, 1.0])
+            elif kind == "emerge":              # 점근선 너머에서 다시 나타난 자리
+                self.rings.append([x, y, 0.0, 0.2, 0.7])
             elif kind == "cancel":
                 self.spray(x, y, 10, C.WHITE, 9)
                 self.rings.append([x, y, 0.0, 0.18, 0.8])

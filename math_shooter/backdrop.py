@@ -24,8 +24,8 @@ class Backdrop:
 
         # (필요한 단계, 그리는 함수). 그림끼리 겹치지 않게 자리를 나눠 두었다.
         for need, picture in ((2, self.dots), (3, self.numerals), (4, self.formulas),
-                              (5, self.unit_circle), (6, self.solids), (7, self.horizon),
-                              (8, self.spiral)):
+                              (5, self.unit_circle), (6, self.solids), (7, self.tangent), (8, self.horizon),
+                              (9, self.spiral)):
             if level >= need:
                 picture(surface, place, time)
 
@@ -55,6 +55,15 @@ class Backdrop:
         pygame.draw.aalines(surface, C.WHITE, False, wave)
         pygame.draw.aaline(surface, C.WHITE, (cx, cy), end)
         pygame.draw.circle(surface, C.WHITE, end, 4)
+
+    def tangent(self, surface, place, time):
+        """원에 세운 접선. 반지름을 늘여 만나는 높이가 tan θ 이다."""
+        cx, cy, r = place(1450), 290, 100
+        height = r * math.tan(time * 0.7)
+        if abs(height) < 1.7 * r:               # 점근선 근처에서는 화면 밖으로 나간다
+            top = (cx + r, cy - height)
+            pygame.draw.aaline(surface, C.WHITE, (cx, cy), top)
+            pygame.draw.line(surface, C.WHITE, (cx + r, cy), top, 3)
 
     def solids(self, surface, place, time):
         """천천히 도는 정육면체. 3차원 좌표를 돌린 뒤 평면에 비춘다."""

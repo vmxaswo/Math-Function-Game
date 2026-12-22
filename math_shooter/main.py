@@ -117,8 +117,8 @@ class App:
         elif key == pygame.K_SPACE:
             self.jump_time = 0.12           # 착지 직전에 눌러도 점프가 된다
         elif key == pygame.K_k:
-            world.toggle_digit()
-        elif pygame.K_1 <= key <= pygame.K_8:
+            world.next_mix()
+        elif pygame.K_1 <= key <= pygame.K_9:
             world.select(key - pygame.K_1)
         elif key in (pygame.K_w, pygame.K_s):
             world.change_coef(C.COEF_STEP if key == pygame.K_w else -C.COEF_STEP)

@@ -18,6 +18,14 @@ class Function:
     right: str
     shape: Callable     # a = 1 일 때의 y
     guide: str
+    first_wall: float = math.inf    # 첫 점근선의 x (없으면 무한대)
+    wall_gap: float = math.inf      # 점근선 사이의 간격
+
+    def next_wall(self, x):
+        """x보다 오른쪽에 있는 가장 가까운 점근선"""
+        if self.first_wall == math.inf or x < self.first_wall:
+            return self.first_wall
+        return self.first_wall + self.wall_gap * (1 + (x - self.first_wall) // self.wall_gap)
 
     def value(self, a, x):
         return a * self.shape(x / 5)
@@ -46,6 +54,9 @@ FUNCTIONS = {f.key: f for f in (
              "세 번 휘는 그래프예요. x = 5, 10, 15에서 높이가 0이에요."),
     Function("sine", "삼각함수", "", " sin(πx/5)", lambda t: math.sin(math.pi * t),
              "위아래로 끝없이 물결쳐요. a는 진폭이에요."),
+    # tan(πx/10)은 x = 5, 15, 25에서 점근선을 가진다.
+    Function("tangent", "탄젠트함수", "", " tan(πx/10)", lambda t: math.tan(math.pi * t / 2),
+             "x = 5로 갈수록 끝없이 솟아요. 점근선을 넘으면 반대쪽 끝에서 다시 나와요.", 5.0, 10.0),
     # 2⁰ = 1 이라서 1을 빼야 총구 (0, 0)에서 출발한다.
     Function("exponential", "지수함수", "", "(2^(x/5) - 1)", lambda t: 2 ** t - 1,
              "처음엔 완만하다가 갑자기 치솟아요."),

@@ -10,6 +10,29 @@ import config as C
 from enemies import Enemy, make_enemy
 from functions import FUNCTIONS, ORDER, advance, snap
 
+
+
+def mixes(digits):
+    """앞의 두 숫자로 만들 수 있는 [(식, 값, 쓰는 숫자 개수)].
+
+    나눗셈은 나누어떨어질 때만 된다. 값이 0이거나 이미 나온 값이면 뺀다.
+    """
+    if not digits:
+        return []
+    a = digits[0]
+    found = [(f"{a}", a, 1)]
+    if len(digits) > 1:
+        b = digits[1]
+        found += [(f"{a}+{b}", a + b, 2), (f"{a}−{b}", a - b, 2), (f"{a}×{b}", a * b, 2)]
+        if a % b == 0:
+            found.append((f"{a}÷{b}", a // b, 2))
+    result = []
+    for mix in found:
+        if mix[1] != 0 and mix[1] not in [value for _, value, _ in result]:
+            result.append(mix)
+    return result
+
+
 OPERATORS = {"+": "피해 증가", "-": "연사 속도 증가", "×": "총알 3개", "÷": "맞으면 갈라짐"}
 
 
@@ -42,6 +65,9 @@ class Bullet:
     splits: bool = False
     t: float = 0.0          # 원점에서 잰 가로 거리 (함수의 x)
     travelled: float = 0.0
+    since: float = 0.0      # 점근선을 넘었다면 다시 나타난 자리의 t
+    speed: float = C.BULLET_SPEED
+    range: float = C.BULLET_RANGE
     alive: bool = True
     ignore: list = field(default_factory=list)      # 이미 맞은 적
 
@@ -53,6 +79,21 @@ class Bullet:
     def step(self, length):
         self.t = advance(self.function, self.a, self.t, length)
         self.travelled += length
+
+    def cross_wall(self):
+        """점근선을 넘어 그래프가 화면에 다시 나타나는 곳으로 옮긴다. 없으면 False.
+
+        tan은 점근선 왼쪽에서 위로 끝없이 솟고, 오른쪽에서는 아래 끝에서 올라온다.
+        a < 0이면 반대로 땅속으로 들어갔다가 하늘에서 내려온다.
+        """
+        t = self.function.next_wall(self.t)
+        while t < C.WALL_SPAN:
+            t += 0.02
+            y = self.origin[1] + self.function.value(self.a, t)
+            if 0 <= y <= C.VIEW_TOP + 1:
+                self.t = self.since = t
+                return True
+        return False
 
 
 @dataclass
@@ -78,7 +119,8 @@ class World:
         self.current = ORDER[0]
         self.coefs = {key: 1.0 for key in ORDER}
         self.coefs["constant"] = 0.0
-        self.digits, self.loaded = [], False
+        self.digits = []
+        self.mix = 0                # 숫자를 몇 번째 방법으로 끼웠는가 (0이면 안 끼움)
         self.power = {}             # 연산 기호 → 남은 시간
         self.fire_wait = 0.0
         self.shots = []             # 최근에 쏜 (시각, 함수)
@@ -101,9 +143,9 @@ class World:
     # ── 조준 ──
     def select(self, index):
         """숫자 키로 함수를 고른다. 아직 못 얻었으면 False."""
-        if index >= len(self.owned):
+        if ORDER[index] not in self.owned:
             return False
-        self.current = self.owned[index]
+        self.current = ORDER[index]
         return True
 
     def change_coef(self, amount):
@@ -119,16 +161,21 @@ class World:
             return 0.0
         return min(1.0, sum(k == key for _, k in self.shots) / C.HEAT_LIMIT)
 
-    def toggle_digit(self):
-        """들고 있는 첫 숫자를 식에 끼우거나 다시 뺀다."""
-        self.loaded = bool(self.digits) and not self.loaded
+    @property
+    def loaded(self):
+        """끼운 (식, 값, 쓰는 숫자 개수). 안 끼웠으면 None"""
+        return mixes(self.digits)[self.mix - 1] if self.mix else None
+
+    def next_mix(self):
+        """K: 3 → 3+4 → 3−4 → 3×4 → … → 빼기 순서로 바꾼다."""
+        self.mix = (self.mix + 1) % (len(mixes(self.digits)) + 1)
         return self.loaded
 
     def aim(self):
         """지금 쏘면 나갈 (함수, 계수). 숫자를 끼웠으면 그 숫자가 계수가 된다."""
         a = self.coefs[self.current]
         if self.loaded:
-            a = float(math.copysign(self.digits[0], a))     # 위아래 방향은 유지한다
+            a = self.loaded[1] * math.copysign(1.0, a)      # 지금 a의 부호는 곱해진다
         return FUNCTIONS[self.current], a
 
     def muzzle(self):
@@ -189,9 +236,15 @@ class World:
         if "+" in self.power:
             damage += C.PLUS_DAMAGE
         if self.loaded:             # 숫자 탄: 끼운 숫자만큼 피해가 몇 배로 커진다
-            damage *= 1 + self.digits.pop(0)
+            _, value, used = self.loaded
+            damage *= 1 + abs(value)
+            del self.digits[:used]
+            # 숫자를 쓰면 그 함수가 바로 식는다.
+            if self.heat(self.current) > 0:
+                self._event("cool", self.x, self.y + 2.2)
+            self.shots = [s for s in self.shots if s[1] != self.current]
             radius = C.DIGIT_BULLET_RADIUS
-            self.loaded = False
+            self.mix = 0
         else:                       # 숫자 탄은 과열과 상관없다
             before = self.heat(self.current)
             self.shots.append((self.time, self.current))
@@ -204,6 +257,8 @@ class World:
         for offset in offsets:
             bullet = Bullet(function, a + offset, self.muzzle(), self.facing,
                             damage, radius, "÷" in self.power)
+            if radius == C.DIGIT_BULLET_RADIUS:
+                bullet.speed, bullet.range = C.DIGIT_SPEED, C.DIGIT_RANGE
             self._check_barrel(bullet)
             if bullet.alive:
                 self.bullets.append(bullet)
@@ -213,7 +268,7 @@ class World:
 
     def _move_bullets(self, dt):
         for bullet in list(self.bullets):
-            left = C.BULLET_SPEED * dt
+            left = bullet.speed * dt
             while left > 0 and bullet.alive:
                 step = min(left, C.BULLET_STEP)
                 bullet.step(step)
@@ -231,7 +286,18 @@ class World:
 
     def _check_bullet(self, bullet, pos=None):
         x, y = pos or bullet.pos
-        if y < 0 or bullet.travelled > C.BULLET_RANGE or y > C.VIEW_TOP + 6:
+        strong = bullet.range > C.BULLET_RANGE      # 숫자 탄은 화면 위로 나갔다가 돌아올 수 있다
+        out = y < 0 or (y > C.VIEW_TOP + 6 and not strong)
+        if bullet.function.next_wall(bullet.t) < math.inf:
+            if y < 0 or y > C.VIEW_TOP + 1:
+                bullet.alive = bullet.cross_wall()
+                if bullet.alive:
+                    self._event("emerge", *bullet.pos)
+                return
+        elif out or bullet.travelled > bullet.range:
+            bullet.alive = False
+            return
+        if bullet.t > C.WALL_SPAN:
             bullet.alive = False
             return
         for shot in self.enemy_shots:           # 적의 총알과 부딪치면 둘 다 사라진다

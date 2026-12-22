@@ -86,7 +86,7 @@ def draw_bullet(surface, bullet, view):
     radius = bullet.radius * C.UNIT
     for i in range(19, -1, -1):
         t = bullet.t - back * i
-        if t >= 0:
+        if t >= bullet.since:
             pos = view(ox + bullet.direction * t, oy + bullet.function.value(bullet.a, t))
             pygame.draw.circle(surface, C.WHITE, pos, max(1, radius * (1 - i / 20)))
     if radius > 10:                 # 숫자 탄은 속이 빈 큰 고리
@@ -164,6 +164,21 @@ def draw_tally(surface, hp, x, y):
             pygame.draw.line(surface, C.WHITE, (left - 9, y + 32), (left + 50, y + 8), width)
 
 
+def icon_lines(function):
+    """작은 그래프의 점들. 점근선이 있으면 거기서 끊어 여러 줄로 나눈다."""
+    lines, walls = [[]], function.first_wall < math.inf
+    for k in range(47):
+        x = 15 * k / 46
+        value = function.value(1, x) if x != function.next_wall(x - 1e-6) else math.inf
+        if walls and abs(value) > 2.2:
+            lines.append([])
+        else:
+            lines[-1].append((k, value))
+    values = [v for line in lines for _, v in line] + [0]
+    low, size = min(values), (max(values) - min(values)) or 1
+    return [[(k, 14 - 28 * (v - low) / size) for k, v in line] for line in lines if len(line) > 1]
+
+
 def draw_function_row(surface, world):
     """함수마다 이름 대신 그래프 모양을 작게 그린다. 못 얻은 것은 점으로만 표시한다."""
     for i, key in enumerate(ORDER):
@@ -176,11 +191,9 @@ def draw_function_row(surface, world):
             pygame.draw.rect(surface, C.WHITE, (x - 14, y - 24, 74, 48))
         color = C.BLACK if selected else C.WHITE
         draw_text(surface, str(i + 1), (x - 1, y - 23), "math", 16, color, "topright")
-        values = [FUNCTIONS[key].shape(3 * k / 24) for k in range(25)]
-        low, high = min(values + [0]), max(values + [0])
-        size = (high - low) or 1
-        points = [(x + 5 + 1.9 * k, y + 14 - 28 * (v - low) / size) for k, v in enumerate(values)]
-        pygame.draw.lines(surface, color, False, points, 4 if selected else 2)
+        for points in icon_lines(FUNCTIONS[key]):
+            pygame.draw.lines(surface, color, False, [(x + 5 + px, y + py) for px, py in points],
+                              4 if selected else 2)
         heat = world.heat(key)
         if heat >= 1:                           # 과열: 깜빡이는 ×표
             if world.time % 0.5 < 0.35:
@@ -191,17 +204,20 @@ def draw_function_row(surface, world):
 
 
 def draw_held_digits(surface, world):
-    """맨 앞 숫자가 다음에 끼울 숫자다. 끼운 상태면 흑백이 뒤집힌다."""
+    """앞의 두 숫자가 조합할 숫자다. 끼우면 흰 바탕에 계산식을 보여준다."""
     if not world.digits:
         return
+    used = world.loaded[2] if world.loaded else 0
     x = 1246
-    for i in range(len(world.digits) - 1, 0, -1):
-        x = draw_text(surface, str(world.digits[i]), (x, 708), "math", 30, anchor="bottomright").left - 12
+    for i in range(len(world.digits) - 1, used - 1, -1):
+        size = 44 if i < 2 and not used else 30     # 지금 조합할 수 있는 숫자는 크게
+        x = draw_text(surface, str(world.digits[i]), (x, 709), "math", size, anchor="bottomright").left - 12
     if world.loaded:
-        box = draw_label(surface, str(world.digits[0]), (x, 712), "math", 44, "bottomright", (9, -4))
-    else:
-        box = draw_text(surface, str(world.digits[0]), (x, 710), "math", 46, anchor="bottomright")
-    draw_text(surface, "K", (box.left - 12, 700), "title", 20, anchor="bottomright")
+        text, value, _ = world.loaded
+        if used > 1:
+            text += f" = {value}".replace("-", "−")
+        x = draw_label(surface, text, (x, 712), "math", 44, "bottomright", (9, -4)).left - 12
+    draw_text(surface, "K", (x, 700), "title", 20, anchor="bottomright")
 
 
 def draw_banner(surface, effects):
@@ -220,7 +236,7 @@ def draw_banner(surface, effects):
 
 # ── 시작 화면과 결과 화면 ──────────────────────
 KEYS = [("A D", "이동"), ("SPACE", "점프"), ("J", "발사"), ("W S", "계수 조절"),
-        ("1~8", "함수"), ("K", "숫자 끼우기"), ("P", "멈춤"), ("T", "튜토리얼")]
+        ("1~9", "함수"), ("K", "숫자 조합"), ("P", "멈춤"), ("T", "튜토리얼")]
 
 
 def draw_tutorial(surface, tutorial, steps):
@@ -241,7 +257,7 @@ def draw_tutorial(surface, tutorial, steps):
     for i in range(steps):                      # 진행 칸
         box = pygame.Rect(640 - steps * 13 + i * 26, 92, 20, 6)
         pygame.draw.rect(surface, C.WHITE, box, 0 if i < tutorial.index + done else 1)
-    draw_text(surface, "ENTER  건너뛰기", (1246, 690), "body", 17, anchor="midright")
+    draw_text(surface, "ENTER  건너뛰기", (1246, 238), "body", 17, anchor="midright")
 
 
 def draw_title(surface, time, best):

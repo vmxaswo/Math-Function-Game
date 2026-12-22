@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config as C
 from enemies import Enemy, make_enemy, max_value
 from functions import FUNCTIONS, ORDER, advance, snap
-from world import Controls, Item, World
+from world import Controls, Item, World, mixes
 
 DT = 1 / 60
 
@@ -29,8 +29,8 @@ def run(w, seconds, controls=None):
 
 
 class FunctionTest(unittest.TestCase):
-    def test_eight_functions_leave_from_muzzle(self):
-        self.assertEqual(len(ORDER), 8)
+    def test_nine_functions_leave_from_muzzle(self):
+        self.assertEqual(len(ORDER), 9)
         for key in ORDER[1:]:
             self.assertAlmostEqual(FUNCTIONS[key].value(3, 0), 0, msg=key)
         self.assertEqual(FUNCTIONS["constant"].value(3, 9), 3)
@@ -54,8 +54,9 @@ class GunTest(unittest.TestCase):
             w = empty_world()
             w.current, w.coefs[key] = key, 1.0
             ox, oy = w.muzzle()
-            y = oy + FUNCTIONS[key].value(1, 7)
-            w.enemies = [Enemy("sum", 50, ox + 7, y, -1)]
+            x = 4 if key == "tangent" else 7        # tan은 7에서 땅속이다
+            y = oy + FUNCTIONS[key].value(1, x)
+            w.enemies = [Enemy("sum", 50, ox + x, y, -1)]
             w.fire()
             run(w, 0.7)
             self.assertEqual(w.enemies[0].value, 50 - C.DAMAGE, key)
@@ -90,14 +91,70 @@ class GunTest(unittest.TestCase):
     def test_digit_is_one_strong_shot(self):
         w = empty_world()
         w.owned, w.current = ORDER[:2], "linear"
-        self.assertFalse(w.toggle_digit())
+        self.assertIsNone(w.next_mix())
         w.digits = [4]
         w.coefs["linear"] = -0.5
-        self.assertTrue(w.toggle_digit())
+        self.assertEqual(w.next_mix(), ("4", 4, 1))
         self.assertEqual(w.aim()[1], -4)            # 아래로 겨누던 방향은 유지
         w.fire()
         self.assertEqual(w.bullets[0].damage, C.DAMAGE * 5)
-        self.assertEqual((w.digits, w.loaded, w.aim()[1]), ([], False, -0.5))
+        self.assertEqual((w.digits, w.loaded, w.aim()[1]), ([], None, -0.5))
+
+    def test_number_key_matches_label(self):
+        """중간 함수가 없어도 화면에 적힌 번호로 골라진다."""
+        w = empty_world()
+        w.owned = ["constant", "sine"]
+        self.assertFalse(w.select(1))
+        self.assertTrue(w.select(ORDER.index("sine")))
+        self.assertEqual(w.current, "sine")
+
+    def test_mix_two_digits(self):
+        self.assertEqual([(t, v) for t, v, _ in mixes([8, 4, 9])],
+                         [("8", 8), ("8+4", 12), ("8−4", 4), ("8×4", 32), ("8÷4", 2)])
+        self.assertEqual([t for t, _, _ in mixes([3, 3])], ["3", "3+3", "3×3", "3÷3"])    # 0은 뺀다
+        self.assertEqual([t for t, _, _ in mixes([3, 4])], ["3", "3+4", "3−4", "3×4"])    # 안 나누어떨어짐
+
+    def test_mixed_shot_uses_both_and_cools(self):
+        w = empty_world()
+        w.owned, w.current, w.digits = ORDER[:2], "linear", [3, 4, 5]
+        w.shots = [(0.0, "linear")] * C.HEAT_LIMIT + [(0.0, "constant")] * 5
+        while not w.loaded or w.loaded[0] != "3×4":
+            w.next_mix()
+        self.assertEqual(w.aim()[1], 12)
+        w.fire()
+        self.assertEqual(w.bullets[0].damage, C.DAMAGE * 13)
+        self.assertEqual((w.digits, w.heat("linear")), ([5], 0))
+        self.assertGreater(w.heat("constant"), 0)
+
+    def test_big_sine_still_crosses_zero_at_five(self):
+        """a가 커도 sin(πx/5)의 근 x = 5는 그대로다."""
+        for value in (6, 12, 20):
+            w = empty_world()
+            w.owned, w.current, w.digits, w.mix = ORDER[:6], "sine", [value], 1
+            enemy = Enemy("number", 99, w.muzzle()[0] + 5, 0.55, -1)
+            enemy.speed = 0
+            w.enemies = [enemy]
+            w.fire()
+            run(w, 3)
+            self.assertLess(enemy.value, 99, value)
+
+    def test_tangent_comes_back_after_asymptote(self):
+        for a, side in ((1.0, 1), (-1.0, -1)):
+            w = empty_world()
+            w.current, w.coefs["tangent"] = "tangent", a
+            w.fire()
+            bullet, seen = w.bullets[0], []
+            for _ in range(240):
+                w.update(DT, Controls())
+                if bullet.alive:
+                    seen.append((bullet.t, bullet.pos[1]))
+            before = [y for t, y in seen if t < 5]
+            after = [(t, y) for t, y in seen if 5 < t < 15]
+            self.assertTrue(after, a)
+            self.assertTrue(all(0 <= y <= C.VIEW_TOP + 2 for _, y in seen))
+            self.assertGreater((before[-1] - before[0]) * side, 0)
+            self.assertGreater((after[-1][1] - after[0][1]) * side, 0)       # 언제나 증가(a<0이면 감소)
+            self.assertAlmostEqual(after[0][1], w.muzzle()[1] + bullet.function.value(a, after[0][0]))
 
     def test_operators(self):
         w = empty_world("+", "-", "×")
@@ -245,6 +302,10 @@ class TutorialTest(unittest.TestCase):
             w.coefs[w.current] = snap(goal or 0) if goal else w.coefs[w.current]
             if goal is None and w.current == "constant":
                 w.coefs["constant"] = 0.0
+            if t.index == 6:
+                w.current, w.x = "sine", 0.0
+                while w.digits and (not w.loaded or w.loaded[1] != 12):
+                    w.next_mix()
             w.update(DT, c)
             t.update(DT)
             if t.finished:
