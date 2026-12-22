@@ -1,106 +1,88 @@
-"""배경 연출. 함수를 얻을 때마다 검은 공간에 한 겹씩 쌓인다. 회색으로 그린 뒤 흰 점과 검은 점으로 바꾼다."""
+"""배경 연출. 함수를 얻을 때마다 검은 공간에 그림이 하나씩 늘어난다.
+
+달릴 때 어지럽지 않도록 가는 선으로만 그리고, 모든 그림이 같은 속도로 천천히 흐른다.
+"""
 import math
-import random
 
 import pygame
 
 import config as C
-from art import Dither, render
+from art import outlined
 
-
-def gray(level):
-    """마지막에 흰 점의 밀도로 바뀔 밝기"""
-    return (level, level, level)
+SPEED = 0.08            # 땅이 움직이는 속도에 대한 비율
+LENGTH = 3000           # 이만큼 지나면 같은 그림이 다시 나온다
 
 
 class Backdrop:
-    def __init__(self):
-        self.dither = Dither()
-        rng = random.Random(11)
-        self.numerals = [(i * 520 + rng.uniform(0, 140), rng.uniform(20, 260), digit, size) for i, (digit, size)
-                         in enumerate((("3", 300), ("8", 380), ("2", 260), ("5", 420), ("7", 300)))]
-        self.words = [(i * 900 + rng.uniform(0, 200), rng.uniform(110, 330), word) for i, word in
-                      enumerate(["a² + b² = c²", "x = (−b ± √D) / 2a", "sin²θ + cos²θ = 1",
-                                 "log ab = log a + log b", "1 + 2 + 3 + … + n = n(n + 1) / 2"])]
-
     def draw(self, surface, camera, time, level):
         surface.fill(C.BLACK)
-        # 뒤에 있는 것부터 그린다. (필요한 단계, 그리는 함수)
-        for need, layer in ((8, self.rays), (3, self.big_numerals), (5, self.unit_circle),
-                            (6, self.solids), (4, self.formulas), (7, self.waves)):
+        shift = camera * C.UNIT * SPEED
+
+        def place(x):
+            """그림의 자리 → 화면의 x좌표. 왼쪽으로 나가면 오른쪽 끝에서 다시 들어온다."""
+            return (x - shift) % LENGTH - 700
+
+        # (필요한 단계, 그리는 함수). 그림끼리 겹치지 않게 자리를 나눠 두었다.
+        for need, picture in ((2, self.dots), (3, self.numerals), (4, self.formulas),
+                              (5, self.unit_circle), (6, self.solids), (7, self.horizon),
+                              (8, self.spiral)):
             if level >= need:
-                layer(surface, camera * C.UNIT, time)
-        if level > 1:
-            self.dither.apply(surface)
-            self.grid_dots(surface, camera * C.UNIT)
+                picture(surface, place, time)
 
-    def grid_dots(self, surface, shift):
+    def dots(self, surface, place, time):
         """모눈의 교차점"""
-        for i in range(12):
-            for j in range(5):
-                surface.fill(C.WHITE, ((i * 128 - shift * 0.35) % 1536 - 64, 60 + j * 128, 3, 3))
+        for i in range(20):
+            for y in (130, 280, 430):
+                surface.fill(C.WHITE, (place(i * 150), y, 2, 2))
 
-    def big_numerals(self, surface, shift, time):
-        for x, y, text, size in self.numerals:
-            px = (x - shift * size / 2200) % 2600 - 400
-            surface.blit(render(text, "math", size, gray(20)), (px, y + 8 * math.sin(time * 0.4 + x)))
+    def numerals(self, surface, place, time):
+        for x, y, text in ((730, 170, "8"), (2230, 170, "5")):
+            surface.blit(outlined(text, "math", 300, C.BLACK, edge=1), (place(x), y))
 
-    def formulas(self, surface, shift, time):
-        for x, y, text in self.words:
-            image = render(text, "math", 68, gray(62), 1)
-            surface.blit(image, ((x - shift * 0.25) % 4700 - 1100, y))
+    def formulas(self, surface, place, time):
+        for x, y, text in ((960, 150, "a² + b² = c²"), (2440, 150, "sin²θ + cos²θ = 1")):
+            surface.blit(outlined(text, "math", 44, C.BLACK, edge=1), (place(x), y))
 
-    def unit_circle(self, surface, shift, time):
+    def unit_circle(self, surface, place, time):
         """단위원을 도는 점의 높이가 사인 곡선이 된다."""
-        cx, cy, r = 300, 300, 210
-        angle = time * 0.9
+        cx, cy, r = place(1450), 290, 100
+        angle = time * 0.7
         end = (cx + r * math.cos(angle), cy - r * math.sin(angle))
-        points = [(cx + r + i * 8, cy - r * math.sin(angle - i * 0.05)) for i in range(100)]
-        pygame.draw.circle(surface, gray(38), (cx, cy), r, 2)
-        pygame.draw.aaline(surface, gray(60), (cx, cy), end)
-        pygame.draw.aaline(surface, gray(34), end, points[0])
-        pygame.draw.lines(surface, gray(42), False, points, 2)
-        pygame.draw.circle(surface, gray(96), end, 5)
+        wave = [(cx + r + 30 + i * 5, cy - r * math.sin(angle - i * 0.06)) for i in range(60)]
+        circle = [(cx + r * math.cos(i * math.pi / 40), cy + r * math.sin(i * math.pi / 40))
+                  for i in range(80)]
+        pygame.draw.aalines(surface, C.WHITE, True, circle)
+        pygame.draw.aalines(surface, C.WHITE, False, wave)
+        pygame.draw.aaline(surface, C.WHITE, (cx, cy), end)
+        pygame.draw.circle(surface, C.WHITE, end, 4)
 
-    def solids(self, surface, shift, time):
-        """회전하는 정육면체와 정팔면체의 뼈대. 3차원 좌표를 돌린 뒤 평면에 비춘다."""
+    def solids(self, surface, place, time):
+        """천천히 도는 정육면체. 3차원 좌표를 돌린 뒤 평면에 비춘다."""
         cube = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
-        octa = [(1.5, 0, 0), (-1.5, 0, 0), (0, 1.5, 0), (0, -1.5, 0), (0, 0, 1.5), (0, 0, -1.5)]
-        for i, (shape, edge) in enumerate(((cube, 2.01), (octa, 2.13), (cube, 2.01))):
-            cx = (i * 640 + 900 - shift * 0.18) % 1920 - 300
-            self.wireframe(surface, shape, edge, cx, 170 + 90 * i, 74, time * 0.5 + i)
-
-    @staticmethod
-    def wireframe(surface, shape, edge, cx, cy, size, angle):
-        cos, sin = math.cos(angle), math.sin(angle)
-        cos2, sin2 = math.cos(angle * 0.7), math.sin(angle * 0.7)
-        flat = []
-        for x, y, z in shape:
+        cos, sin = math.cos(time * 0.3), math.sin(time * 0.3)
+        cx, flat = place(2060), []
+        for x, y, z in cube:
             x, z = x * cos - z * sin, x * sin + z * cos
-            y, z = y * cos2 - z * sin2, y * sin2 + z * cos2
-            scale = size * 4 / (4 + z)                  # 멀수록 작게
-            flat.append((cx + x * scale, cy + y * scale))
-        for i in range(len(shape)):
+            y, z = y * 0.9 - z * 0.43, y * 0.43 + z * 0.9       # 살짝 내려다본다
+            scale = 60 * 5 / (5 + z)                            # 멀수록 작게
+            flat.append((cx + x * scale, 290 + y * scale))
+        for i in range(8):
             for j in range(i):
-                if math.dist(shape[i], shape[j]) < edge:
-                    pygame.draw.aaline(surface, gray(66), flat[i], flat[j])
+                if math.dist(cube[i], cube[j]) < 2.01:          # 길이가 2인 것만 모서리
+                    pygame.draw.aaline(surface, C.WHITE, flat[i], flat[j])
 
-    def waves(self, surface, shift, time):
-        """지평선의 산맥은 사인 여러 개를 더한 곡선이다."""
-        for depth, (height, level, speed) in enumerate(((150, 0, 0.12), (100, 5, 0.22), (55, 5, 0.38))):
-            points = [(0, C.GROUND_Y)]
-            for px in range(0, C.SCREEN_W + 21, 20):
-                x = (px + shift * speed) / 100 + depth * 7
-                y = math.sin(x * 0.9) + 0.6 * math.sin(x * 1.7 + 1) + 0.35 * math.sin(x * 3.9 + time * 0.5)
-                points.append((px, C.GROUND_Y - height - 26 * y))
-            points.append((C.SCREEN_W, C.GROUND_Y))
-            pygame.draw.polygon(surface, gray(level), points)
-            pygame.draw.lines(surface, gray(70), False, points[1:-1], 2)
+    def horizon(self, surface, place, time):
+        """멀리 보이는 산. 주기가 LENGTH의 약수인 사인을 더해 이음매가 없다."""
+        points = []
+        for px in range(0, C.SCREEN_W + 21, 20):
+            angle = 2 * math.pi * (px - place(0)) / LENGTH
+            y = 22 * math.sin(3 * angle) + 13 * math.sin(7 * angle + 1) + 6 * math.sin(16 * angle)
+            points.append((px, C.GROUND_Y - 110 - y))
+        pygame.draw.aalines(surface, C.WHITE, False, points)
 
-    def rays(self, surface, shift, time):
-        """소실점에서 퍼지는 선"""
-        for i in range(36):
-            angle = 2 * math.pi * i / 36 + time * 0.05
-            near = 90 + 60 * math.sin(time * 1.3 + i * 2.4)
-            pygame.draw.aaline(surface, gray(34), (640 + near * math.cos(angle), 300 + near * math.sin(angle)),
-                               (640 + 900 * math.cos(angle), 300 + 900 * math.sin(angle)))
+    def spiral(self, surface, place, time):
+        """로그 나선 r = e^(0.18θ). 지수와 로그를 모두 얻으면 나타난다."""
+        cx = place(400)
+        points = [(cx + r * math.cos(t), 290 + r * math.sin(t))
+                  for t, r in ((i / 8, 2.6 * math.exp(0.18 * i / 8)) for i in range(166))]
+        pygame.draw.aalines(surface, C.WHITE, False, points)

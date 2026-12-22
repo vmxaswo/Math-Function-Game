@@ -166,31 +166,3 @@ class Pen:
 def ease_out(t):
     """빠르게 나와서 천천히 멈추는 움직임"""
     return 1 - (1 - max(0, min(1, t))) ** 3
-
-
-# ── 회색을 흰 점과 검은 점으로 바꾸기 ────────────────
-class Dither:
-    """어두운 회색 그림을 '드문드문 찍힌 흰 점'으로 바꾼다. (순서 디더링)
-
-    4×4 칸마다 서로 다른 기준값을 두고, 밝기가 기준보다 크면 흰 점, 아니면 검은 점을 찍는다.
-    그래서 밝기가 곧 흰 점의 비율이 된다.
-    """
-    ORDER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
-    BRIGHTEST = 120             # 배경에서 쓰는 가장 밝은 값
-
-    def __init__(self):
-        self.size = (C.SCREEN_W // 2, C.SCREEN_H // 2)
-        self.small = pygame.Surface(self.size)
-        self.limits = pygame.Surface(self.size)
-        for x in range(self.size[0]):
-            for y in range(self.size[1]):
-                limit = int((self.ORDER[y % 4][x % 4] + 0.5) / 16 * self.BRIGHTEST)
-                self.limits.set_at((x, y), (limit,) * 3)
-
-    def apply(self, surface):
-        pygame.transform.scale(surface, self.size, self.small)
-        # 기준값을 빼면 어두운 곳은 0이 되고, 남은 값을 거듭 두 배 하면 모두 255가 된다.
-        self.small.blit(self.limits, (0, 0), special_flags=pygame.BLEND_RGB_SUB)
-        for _ in range(8):
-            self.small.blit(self.small.copy(), (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-        pygame.transform.scale(self.small, (C.SCREEN_W, C.SCREEN_H), surface)

@@ -135,17 +135,22 @@ class ColorTest(unittest.TestCase):
             corner = image.get_at((0, 0))
             self.assertEqual(corner, (0, 0, 0, 0))
 
-    def test_backdrop_is_only_black_and_white(self):
+    def test_backdrop_is_calm(self):
+        """배경은 색이 없고 대부분 검은색이며, 달려도 조금씩만 바뀐다."""
         import pygame
         pygame.font.init()
         from backdrop import Backdrop
-        surface = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
-        for level in (1, 8):
-            Backdrop().draw(surface, 10, 1.0, level)
-            colors = {surface.get_at((x, y))[:3] for x in range(0, C.SCREEN_W, 3)
-                      for y in range(0, C.SCREEN_H, 3)}
-            self.assertLessEqual(colors, {C.BLACK, C.WHITE})
-        self.assertEqual(len(colors), 2)
+        frames = []
+        for camera in (20, 20 + C.RUN_SPEED / 60):
+            surface = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
+            Backdrop().draw(surface, camera, 1.0, 8)
+            frames.append([surface.get_at((x, y))[:3] for x in range(0, C.SCREEN_W, 2)
+                           for y in range(0, C.SCREEN_H, 2)])
+        self.assertTrue(all(r == g == b for r, g, b in frames[0]))
+        bright = sum(color[0] > 127 for color in frames[0]) / len(frames[0])
+        changed = sum(abs(a[0] - b[0]) > 90 for a, b in zip(*frames)) / len(frames[0])
+        self.assertLess(bright, 0.03)
+        self.assertLess(changed, 0.01)
 
 
 class WorldTest(unittest.TestCase):
