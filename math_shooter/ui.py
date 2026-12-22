@@ -6,7 +6,7 @@ import pygame
 
 import config as C
 from art import draw_label, draw_text, ease_out, outlined, render
-from characters import draw_enemy
+from characters import draw_enemies
 from functions import FUNCTIONS, ORDER
 
 
@@ -29,8 +29,7 @@ def draw_world(surface, world, effects, backdrop, player, level=None, dead=False
     draw_platforms(surface, world, view)
     for item in world.items:
         draw_item(surface, item, view, world.time)
-    for enemy in world.enemies:
-        draw_enemy(surface, enemy, view, world)
+    draw_enemies(surface, world.enemies, view, world)
     for bullet in world.bullets:
         draw_bullet(surface, bullet, view)
     for shot in world.enemy_shots:              # 적의 총알은 꼬리 없는 고리
@@ -43,16 +42,23 @@ def draw_world(surface, world, effects, backdrop, player, level=None, dead=False
 
 
 def draw_ground(surface, world, view):
-    """땅은 수직선(數直線)이다. 눈금의 숫자가 달린 거리와 같다."""
+    """땅은 수직선(數直線)이다.
+
+    작은 눈금은 땅에 붙어 있고, 숫자가 달린 큰 눈금은 총구를 0으로 하는 식의 x이다.
+    그래서 "x = 5에서 높이가 0" 같은 설명을 눈금에서 바로 찾을 수 있다.
+    """
     _, y = view(0, 0)
     pygame.draw.rect(surface, C.BLACK, (0, y + 2, C.SCREEN_W, C.SCREEN_H))
     pygame.draw.rect(surface, C.WHITE, (0, y, C.SCREEN_W, 4))
     for n in range(math.floor(world.camera), math.ceil(world.camera + C.VIEW_W) + 1):
         x, _ = view(n, 0)
-        big = n % 5 == 0
-        pygame.draw.line(surface, C.WHITE, (x, y), (x, y + (15 if big else 7)), 3 if big else 1)
-        if big:
-            draw_text(surface, str(n).replace("-", "−"), (x, y + 17), "math", 17, anchor="midtop")
+        pygame.draw.line(surface, C.WHITE, (x, y), (x, y + 7), 1)
+    origin, _ = world.muzzle()
+    for n in range(0, 30, 5):
+        x, _ = view(origin + world.facing * n, 0)
+        if 20 < x < C.SCREEN_W - 20:
+            pygame.draw.line(surface, C.WHITE, (x, y), (x, y + 15), 3)
+            draw_text(surface, f"x = {n}" if n == 0 else str(n), (x, y + 17), "math", 17, anchor="midtop")
 
 
 def draw_platforms(surface, world, view):
@@ -212,17 +218,16 @@ def draw_held_digits(surface, world):
 
 
 def draw_banner(surface, effects):
-    """새 함수를 얻으면 왼쪽에서 이름이 밀고 들어온다."""
+    """새 함수를 얻으면 오른쪽 위에서 밀고 들어온다. 주인공은 늘 화면 왼쪽에 있어 가려지지 않는다."""
     function, left = effects.banner, effects.banner_time
     slide = ease_out((4.0 - left) / 0.35) - ease_out((0.3 - left) / 0.3)
-    x = -760 + 760 * slide
-    pygame.draw.rect(surface, C.WHITE, (x, 160, 720, 146))
-    draw_text(surface, function.name, (x + 60, 164), "title", 92, C.BLACK)
+    x = C.SCREEN_W - 740 * slide
+    pygame.draw.rect(surface, C.BLACK, (x - 4, 102, 748, 98))
+    pygame.draw.rect(surface, C.WHITE, (x, 106, 740, 90))
+    name = draw_text(surface, function.name, (x + 24, 111), "title", 46, C.BLACK)
     before, _, after = function.parts(1)
-    draw_text(surface, function.guide, (x + 64, 264), "body", 20, C.BLACK)
-    formula = outlined(f"{before}a{after}", "math", 40)
-    pygame.draw.rect(surface, C.BLACK, (x, 306, formula.get_width() + 84, 66))
-    surface.blit(formula, (x + 60, 318))
+    draw_text(surface, f"{before}a{after}", (name.right + 24, name.centery), "math", 32, C.BLACK, "midleft")
+    draw_text(surface, function.guide, (x + 26, 163), "body", 18, C.BLACK)
 
 
 # ── 시작 화면과 결과 화면 ──────────────────────
@@ -296,3 +301,4 @@ def draw_result(surface, world, time, best, is_new):
 def draw_pause(surface):
     pygame.draw.rect(surface, C.WHITE, (0, 270, C.SCREEN_W, 170))
     draw_text(surface, "멈춤", (72, 280), "title", 130, C.BLACK)
+    draw_text(surface, "P를 누르면 계속해요", (340, 372), "body", 26, C.BLACK)

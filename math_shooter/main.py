@@ -88,11 +88,15 @@ class App:
     # ── 입력 ──
     def handle(self, event):
         if event.type == pygame.QUIT:
+            if self.screen == "play":
+                self.keep_best()            # 도중에 창을 닫아도 기록은 남긴다
             self.running = False
         elif event.type == pygame.VIDEORESIZE:
             self.window = pygame.display.get_surface()
         elif event.type == pygame.WINDOWFOCUSLOST:
             self.held.clear()
+            if self.screen in ("play", "tutorial"):
+                self.paused = True
         elif event.type == pygame.KEYUP:
             self.held.discard(event.key)
         elif event.type == pygame.KEYDOWN:
@@ -154,9 +158,9 @@ class App:
 
     def update_play(self, dt):
         self.hold_coef(dt)
-        self.jump_time = max(0, self.jump_time - dt)
         game_dt = self.effects.game_time(dt)        # 순간 멈춤 중이면 0
-        if game_dt:
+        if game_dt:                                 # 멈춘 동안 누른 점프는 풀릴 때까지 기억한다
+            self.jump_time = max(0, self.jump_time - dt)
             self.step_world(game_dt)
         self.effects.update(dt, game_dt)
         if self.tutorial and self.tutorial.finished:
@@ -187,6 +191,9 @@ class App:
         for x, y in self.player.scarf[::2] + [(self.world.x, self.world.y + h / 4) for h in range(7)]:
             self.effects.spray(x, y, 7, C.WHITE, 9)
         self.effects.shake = 22
+        self.keep_best()
+
+    def keep_best(self):
         distance = int(self.world.distance)
         if distance > self.best:
             self.best, self.is_new = distance, True

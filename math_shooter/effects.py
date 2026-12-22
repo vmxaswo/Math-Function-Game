@@ -24,7 +24,8 @@ class Sounds:
             "hit": self.make(300, 210, 0.05, 0.18), "kill": self.make(420, 90, 0.16, 0.34, 0.35),
             "hurt": self.make(200, 60, 0.4, 0.55, 0.2), "pick": self.make(700, 1200, 0.14, 0.28),
             "enemy_fire": self.make(240, 420, 0.12, 0.22, 0.15), "cancel": self.make(1100, 1500, 0.06, 0.22),
-            "overheat": self.make(500, 90, 0.35, 0.4, 0.4),
+            "overheat": self.make(500, 90, 0.35, 0.4, 0.4), "ram": self.make(700, 160, 0.3, 0.3, 0.25),
+            "under": self.make(160, 110, 0.08, 0.25),
             "unlock": self.make(200, 1600, 0.6, 0.35), "success": self.make(520, 1040, 0.25, 0.3), "jump": self.make(300, 520, 0.09, 0.14),
         }
 
@@ -111,6 +112,12 @@ class Effects:
                 self.rings.append([x, y, 0.0, 0.18, 0.8])
             elif kind == "overheat":
                 self.texts.append(["과열! 다른 함수로", x, y, 1.4, 1.4])
+            elif kind == "under":
+                self.texts.append(["y < 0  땅속이에요", x, y, 0.8, 0.8])
+            elif kind == "scratch":             # 총알이 땅이나 발판을 스친 자리
+                self.dust(x, y, 6)
+            elif kind == "ram":
+                self.rings.append([x, y, 0.0, 0.22, 1.3])
             elif kind == "land":
                 self.dust(x, y, 7)
             elif kind == "step":

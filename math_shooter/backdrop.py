@@ -23,7 +23,7 @@ class Backdrop:
             return (x - shift) % LENGTH - 700
 
         # (필요한 단계, 그리는 함수). 그림끼리 겹치지 않게 자리를 나눠 두었다.
-        for need, picture in ((2, self.dots), (3, self.numerals), (4, self.formulas),
+        for need, picture in ((2, self.dots), (3, self.parabolas), (4, self.formulas),
                               (5, self.unit_circle), (6, self.solids), (7, self.tangent), (8, self.horizon),
                               (9, self.spiral)):
             if level >= need:
@@ -35,9 +35,14 @@ class Backdrop:
             for y in (130, 280, 430):
                 surface.fill(C.WHITE, (place(i * 150), y, 2, 2))
 
-    def numerals(self, surface, place, time):
-        for x, y, text in ((730, 170, "8"), (2230, 170, "5")):
-            surface.blit(outlined(text, "math", 300, C.BLACK, edge=1), (place(x), y))
+    def parabolas(self, surface, place, time):
+        """y = ax²에서 a만 바꾼 포물선들. 배경에 큰 숫자를 두면 적과 헷갈린다."""
+        for x in (800, 2295):
+            for a in (0.6, 1, 2, 5):
+                wide = math.sqrt(2.2 / a)
+                points = [(place(x) + 75 * wide * i / 16, 400 - 100 * a * (wide * i / 16) ** 2)
+                          for i in range(-16, 17)]
+                pygame.draw.aalines(surface, C.WHITE, False, points)
 
     def formulas(self, surface, place, time):
         for x, y, text in ((960, 150, "a² + b² = c²"), (2440, 150, "sin²θ + cos²θ = 1")):

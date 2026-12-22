@@ -319,11 +319,15 @@ def expression(kind, value, flash):
     return result
 
 
-def draw_enemy(surface, enemy, view, world):
-    {"number": draw_number, "wave": draw_wave, "root": draw_root,
-     "sum": draw_sum}[enemy.kind](surface, enemy, view)
-    if enemy.gun:
-        draw_enemy_gun(surface, enemy, view, world)
+def draw_enemies(surface, enemies, view, world):
+    """총을 먼저, 몸을 나중에, 가까운 적을 맨 위에 그린다. 그래야 적힌 체력이 가려지지 않는다."""
+    far_first = sorted(enemies, key=lambda e: -abs(e.x - world.x))
+    for enemy in far_first:
+        if enemy.gun:
+            draw_enemy_gun(surface, enemy, view, world)
+    for enemy in far_first:
+        {"number": draw_number, "wave": draw_wave, "root": draw_root,
+         "sum": draw_sum}[enemy.kind](surface, enemy, view)
 
 
 def draw_enemy_gun(surface, enemy, view, world):
@@ -352,10 +356,25 @@ def draw_number(surface, enemy, view):
 
 
 def draw_wave(surface, enemy, view):
-    """∫n dx는 사인 곡선을 타고 난다. 사인을 미분한 코사인만큼 몸을 튼다."""
-    squash = hit_squash(enemy)
-    draw_scaled(surface, body_image(enemy), view(enemy.x, enemy.y), 1 + squash, 1 - squash,
-                14 * enemy.direction * math.cos(2.5 * enemy.time))
+    """∫n dx는 사인 곡선을 타고 난다. 사인을 미분한 코사인만큼 몸을 튼다.
+
+    박치기 직전에는 뒤로 젖히며 떨고, 돌진할 때는 나아가는 쪽으로 길쭉해진다.
+    """
+    x, y, squash = enemy.x, enemy.y, hit_squash(enemy)
+    angle = 14 * enemy.direction * math.cos(2.5 * enemy.time)
+    if enemy.mode == "aim":
+        pull = 1 - enemy.wait / C.RAM_AIM                   # 0 → 1
+        x += -0.5 * enemy.direction * pull + 0.07 * math.sin(enemy.time * 70)
+        squash, angle = squash - 0.16 * pull, 16 * enemy.direction * pull
+    elif enemy.mode == "dash":
+        dx, dy = enemy.dash
+        angle = max(-40, min(40, math.degrees(math.atan2(dy, abs(dx))))) * (1 if dx > 0 else -1)
+        squash += 0.2
+        for side in (-0.55, 0.0, 0.55):                     # 지나온 쪽에 남는 속도선
+            nx, ny = -dy / C.RAM_SPEED * side, dx / C.RAM_SPEED * side
+            ends = [view(x + nx - dx * t, y + ny - dy * t) for t in (0.10, 0.22 - 0.05 * abs(side))]
+            pygame.draw.line(surface, C.WHITE, *ends, 4)
+    draw_scaled(surface, body_image(enemy), view(x, y), 1 + squash, 1 - squash, angle)
 
 
 def draw_root(surface, enemy, view):

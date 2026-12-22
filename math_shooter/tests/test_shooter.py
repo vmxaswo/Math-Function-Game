@@ -241,6 +241,149 @@ class EnemyGunTest(unittest.TestCase):
         self.assertEqual((w.hp, w.enemy_shots, w.enemies[0].value), (C.PLAYER_HP, [], 9))
 
 
+class WaveAttackTest(unittest.TestCase):
+    def wave(self, x=6, **what):
+        w = empty_world()
+        enemy = Enemy("wave", 9, x, 4.0, -1)
+        for name, value in what.items():
+            setattr(enemy, name, value)
+        w.enemies = [enemy]
+        return w, enemy
+
+    def test_ram_hits_player_who_stands_still(self):
+        w, enemy = self.wave(ram=True)
+        run(w, 2)
+        self.assertEqual(w.hp, C.PLAYER_HP - 1)
+
+    def test_ram_misses_player_who_moves(self):
+        w, enemy = self.wave(ram=True)
+        while enemy.mode != "dash":
+            w.update(DT, Controls())
+        for _ in range(40):
+            w.update(DT, Controls(move=-1))
+        self.assertEqual(w.hp, C.PLAYER_HP)
+
+    def test_ram_warns_first_and_returns_to_sky(self):
+        w, enemy = self.wave(ram=True)
+        w.safe = 99
+        modes = []
+        for _ in range(60 * 6):
+            w.update(DT, Controls())
+            modes.append(enemy.mode)
+            self.assertGreaterEqual(enemy.y, enemy.radius)
+        order = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+        self.assertEqual(order[:4], ["aim", "dash", "rise", "fly"])
+        self.assertGreaterEqual(modes.index("dash"), round(C.RAM_AIM / DT) - 2)
+
+    def test_armed_wave_keeps_distance_and_shoots(self):
+        w, enemy = self.wave(x=12, gun=True)
+        w.safe = 99
+        shots = 0
+        for _ in range(60 * 6):
+            w.update(DT, Controls())
+            shots += sum(e[0] == "enemy_fire" for e in w.take_events())
+        self.assertAlmostEqual(enemy.x - w.x, C.WAVE_HOVER, delta=0.1)
+        self.assertGreaterEqual(shots, 2)
+
+    def test_every_wave_is_armed_or_rams(self):
+        rng = random.Random(3)
+        waves = [e for e in (make_enemy(rng, 200, 5, -1) for _ in range(300)) if e.kind == "wave"]
+        self.assertTrue(all(e.gun != e.ram for e in waves))
+        self.assertEqual({e.gun for e in waves}, {True, False})
+
+
+class FixedBugTest(unittest.TestCase):
+    def test_second_function_does_not_start_overheated(self):
+        w = empty_world()
+        w.owned = ORDER[:1]
+        w.shots = [(0.0, "constant")] * C.HEAT_LIMIT
+        w._take(Item("function", "f(x)", 0, 0))
+        self.assertEqual(w.heat("constant"), 0)
+
+    def test_underground_shot_costs_nothing(self):
+        w = empty_world()
+        w.current, w.coefs["constant"], w.digits, w.mix = "constant", -1.5, [5], 1
+        self.assertFalse(w.fire())
+        self.assertEqual((w.shots, w.digits, w.bullets), ([], [5], []))
+        w.y, w.fire_wait = 3.0, 0                       # 발판 위에서는 땅 위로 지나간다
+        self.assertTrue(w.fire())
+
+    def test_split_starts_where_enemy_was_hit(self):
+        w = empty_world()
+        w.enemies, w.power = [Enemy("sum", 60, 1.2, 1.0, -1)], {"÷": 9}
+        w.fire()
+        self.assertEqual(len(w.bullets), 2)
+        self.assertLess(w.bullets[0].origin[0], 1.2)
+
+    def test_digit_lands_on_platform(self):
+        w = empty_world()
+        w.platforms = [(5, 10, 2.5)]
+        w.items = [Item("digit", "5", 7, 4.0, 12), Item("digit", "5", 12, 4.0, 12), Item("digit", "5", 7, 1.5, 12)]
+        run(w, 2)
+        self.assertEqual([round(i.y, 2) for i in w.items], [3.2, 0.7, 0.7])
+
+    def test_not_running_against_screen_edge(self):
+        w = empty_world()
+        for _ in range(180):
+            w.update(DT, Controls(move=-1))
+        self.assertFalse(w.moving)
+
+    def test_numbers_do_not_overlap(self):
+        w = empty_world()
+        w.safe = 1e9
+        w.enemies = [Enemy("number", v, 9 + i * 2, 0.55, -1) for i, v in enumerate((5, 12, 7, 20))]
+        for i, enemy in enumerate(w.enemies):
+            enemy.speed = 1.6 + 0.4 * i                 # 뒤에 있을수록 빨라서 따라잡는다
+        for _ in range(60 * 3):
+            w.update(DT, Controls())
+            xs = sorted(e.x for e in w.enemies)
+            self.assertTrue(all(b - a > 1.25 for a, b in zip(xs, xs[1:])), xs)
+
+
+class AppTest(unittest.TestCase):
+    """창 없이 실제 App에 키를 넣어 본다."""
+
+    def setUp(self):
+        import os
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+        import main
+        self.main, self.saved = main, []
+        self.real = main.save
+        main.save = lambda path, text: self.saved.append(text)      # 진짜 기록은 건드리지 않는다
+        self.app = main.App()
+        self.app.best = 10
+        self.app.new_game()
+        self.app.world.enemies, self.app.world.spawn_wait = [], 1e9
+
+    def tearDown(self):
+        self.main.save = self.real
+
+    def send(self, kind, **data):
+        import pygame
+        self.app.handle(pygame.event.Event(getattr(pygame, kind), **data))
+
+    def test_jump_pressed_during_hit_stop_is_kept(self):
+        import pygame
+        self.app.update(DT)
+        self.app.world._hurt()
+        self.app.update(DT)
+        self.assertGreater(self.app.effects.stop, 0.1)
+        self.send("KEYDOWN", key=pygame.K_SPACE)
+        for _ in range(20):
+            self.app.update(DT)
+        self.assertGreater(self.app.world.y, 0.5)
+
+    def test_closing_window_keeps_record(self):
+        self.app.world.distance = 500.7
+        self.send("QUIT")
+        self.assertEqual(self.saved, ["500"])
+
+    def test_leaving_window_pauses(self):
+        self.send("WINDOWFOCUSLOST")
+        self.assertTrue(self.app.paused)
+
+
 class TutorialTest(unittest.TestCase):
     def test_new_player_can_be_drawn_before_first_update(self):
         """튜토리얼이 끝난 바로 그 프레임에도 새 주인공을 그려야 한다."""

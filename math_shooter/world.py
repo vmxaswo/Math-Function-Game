@@ -1,6 +1,6 @@
 """게임 규칙: 주인공, 총알, 아이템, 적 등장. Pygame을 쓰지 않는다.
 
-화면 효과는 events에 (종류, x, y, 글자)로 쌓아 두면 ui.py가 꺼내 그린다.
+화면 효과는 events에 (종류, x, y, 글자)로 쌓아 두면 effects.py가 꺼내 그린다.
 """
 import math
 import random
@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 import config as C
 from enemies import Enemy, make_enemy
 from functions import FUNCTIONS, ORDER, advance, snap
-
 
 
 def mixes(digits):
@@ -202,10 +201,11 @@ class World:
         self._extend_map()
 
     def _move_player(self, dt, controls):
-        self.moving = controls.move != 0
+        start = self.x
         if controls.move:
             self.facing = controls.move
         self.x = max(self.camera + 0.6, min(self.wall, self.x + controls.move * C.RUN_SPEED * dt))
+        self.moving = self.x != start           # 화면 끝에 막혀 있으면 달리는 것이 아니다
         if controls.jump and self.on_ground:
             self.vy = C.JUMP_SPEED
             self._event("jump", self.x, self.y)
@@ -232,6 +232,11 @@ class World:
         if self.fire_wait > 0:
             return False
         function, a = self.aim()
+        offsets = (-C.TIMES_SPREAD, 0, C.TIMES_SPREAD) if "×" in self.power else (0,)
+        if all(self.y + C.MUZZLE_Y + function.value(a + k, 0) < 0 for k in offsets):
+            self.fire_wait = 0.6                # y = a가 땅속이면 쏘지 않고, 숫자와 과열도 그대로 둔다
+            self._event("under", self.x, self.y + 2.2)
+            return False
         damage, radius = self.power_damage(), C.BULLET_RADIUS
         if self.loaded:             # 숫자 탄: 그래프는 그대로이고 피해만 커진다
             del self.digits[:self.loaded[2]]
@@ -245,7 +250,6 @@ class World:
                 radius = C.BULLET_RADIUS * 0.6
             elif self.heat(self.current) >= 1:
                 self._event("overheat", self.x, self.y + 2.2)
-        offsets = (-C.TIMES_SPREAD, 0, C.TIMES_SPREAD) if "×" in self.power else (0,)
         for offset in offsets:
             bullet = Bullet(function, a + offset, self.muzzle(), self.facing,
                             damage, radius, "÷" in self.power)
@@ -261,11 +265,19 @@ class World:
             left = C.BULLET_SPEED * dt
             while left > 0 and bullet.alive:
                 step = min(left, C.BULLET_STEP)
+                before = bullet.pos
                 bullet.step(step)
                 left -= step
+                self._scratch(before, bullet.pos)
                 self._check_bullet(bullet)
         self.bullets = [b for b in self.bullets if b.alive]
         self._remove_dead()
+
+    def _scratch(self, before, after):
+        """총알이 발판이나 땅을 지난 자리에 불꽃을 낸다. (발판은 막지 않고 통과시킨다)"""
+        for left, right, height in [(-math.inf, math.inf, 0.0)] + self.platforms:
+            if (before[1] - height) * (after[1] - height) < 0 and left <= after[0] <= right:
+                self._event("scratch", after[0], height)
 
     def _check_barrel(self, bullet):
         """총이 길어서, 총구보다 가까이 붙은 적은 총신에 닿은 것으로 보고 맞힌다."""
@@ -302,16 +314,16 @@ class World:
                 self._event("hit", x, y, f"-{bullet.damage}")
                 bullet.alive = False
                 if bullet.splits:
-                    self._split(bullet, enemy)
+                    self._split(bullet, enemy, (x, y))
                 return
 
-    def _split(self, bullet, enemy):
+    def _split(self, bullet, enemy, pos):
         """÷: 맞은 자리를 새 원점으로 삼아 위아래 두 갈래로 갈라진다."""
         damage = max(1, int(bullet.damage * C.DIVIDE_DAMAGE))
         # 상수함수는 휘지 않으므로 갈라질 때는 일차함수를 쓴다.
         function = FUNCTIONS["linear"] if bullet.function.key == "constant" else bullet.function
         for a in (C.DIVIDE_COEF, -C.DIVIDE_COEF):
-            self.bullets.append(Bullet(function, a, bullet.pos, bullet.direction, damage,
+            self.bullets.append(Bullet(function, a, pos, bullet.direction, damage,
                                        ignore=[enemy]))
 
     def _remove_dead(self):
@@ -327,14 +339,28 @@ class World:
     # ── 적 ──
     def _move_enemies(self, dt):
         born = []
-        for enemy in self.enemies:
-            children = enemy.update(dt, self.x)
+        nearest = {1: -math.inf, -1: -math.inf}     # 주인공의 오른쪽·왼쪽 줄에서 바로 앞 숫자까지의 거리
+        for enemy in sorted(self.enemies, key=lambda e: abs(e.x - self.x)):
+            before, mode = enemy.x, enemy.mode
+            children = enemy.update(dt, self.x, self.y)
+            if enemy.kind == "number":
+                self._keep_line(enemy, before, nearest)
+            if enemy.mode == "dash" != mode:
+                self._event("ram", enemy.x, enemy.y)
             if len(self.enemies) + len(born) < C.MAX_ENEMIES:
                 born += children
             if self._touches(enemy.x, enemy.y, enemy.radius * 0.8):
                 self._hurt()
         self.enemies = [e for e in self.enemies + born
                         if self.camera - 4 < e.x < self.camera + C.VIEW_W + 6]
+
+    def _keep_line(self, enemy, before, nearest):
+        """앞 숫자에 바짝 붙으면 기다린다. 겹치면 적힌 체력을 읽을 수 없기 때문이다."""
+        side = 1 if before > self.x else -1
+        gap = C.QUEUE_GAP + (0.45 if enemy.value > 9 else 0)
+        if abs(before - self.x) < nearest[side] + gap and abs(enemy.x - self.x) < abs(before - self.x):
+            enemy.x = before
+        nearest[side] = max(nearest[side], abs(enemy.x - self.x))
 
     def _hurt(self):
         if self.safe <= 0:
@@ -393,7 +419,9 @@ class World:
         kept = []
         for item in self.items:
             if item.kind == "digit":            # 떨어진 숫자는 땅으로 내려온다
-                item.y = max(0.7, item.y - 5 * dt)
+                floor = max([h for left, right, h in self.platforms
+                             if left <= item.x <= right and h + 0.7 <= item.y + 1e-6], default=0)
+                item.y = max(floor + 0.7, item.y - 5 * dt)
             item.life -= dt
             if item.life <= 0:
                 continue
@@ -420,6 +448,8 @@ class World:
             text = f"{item.label}  {OPERATORS[item.label]}"
         else:
             key = ORDER[len(self.owned)]
+            if len(self.owned) == 1:        # 바꿀 함수가 없을 때 쏜 것은 과열로 치지 않는다
+                self.shots = []
             self.owned.append(key)
             self.current = key
             self.next_function = self.distance + C.FUNCTION_EVERY
