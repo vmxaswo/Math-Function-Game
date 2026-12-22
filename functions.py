@@ -10,8 +10,8 @@ def clamp(value, low, high):
 
 
 def snap(value):
-    """계수를 0.1 단위로 맞춘다. (+ 0.0은 -0.0을 0.0으로 바꾼다)"""
-    return round(round(value / C.COEF_STEP) * C.COEF_STEP, 1) + 0.0
+    """계수를 COEF_STEP 단위로 맞춘다. (+ 0.0은 -0.0을 0.0으로 바꾼다)"""
+    return round(round(value / C.COEF_STEP) * C.COEF_STEP, 2) + 0.0
 
 
 def fmt(value):
@@ -28,7 +28,7 @@ def slope(f, x, h=C.DIFF_H):
 
 
 def clipped(f, x):
-    """화면 밖으로 나간 그래프는 y = -6 ~ 6으로 잘라서 본다."""
+    """화면 밖으로 나간 그래프는 화면 위아래 끝에서 잘라서 본다."""
     return clamp(f(x), C.Y_MIN, C.Y_MAX)
 
 
@@ -79,7 +79,7 @@ class Weapon:
         self.set(**coefs)
 
     def set(self, **coefs):
-        """계수를 0.1 단위로 맞추고 한도 안에 넣는다."""
+        """계수를 단위에 맞추고 한도 안에 넣는다."""
         for name, value in coefs.items():
             low, high = self.limits[name]
             self.coefs[name] = clamp(snap(value), low, high)
@@ -103,11 +103,11 @@ class Weapon:
 
 class VertexWeapon(Weapon):
     """꼭짓점 (p, q)와 폭 a로 정해지는 함수: 이차, 절댓값"""
-    start = {"a": 0.5, "p": 8.0, "q": -2.0}
+    start = {"a": 0.5, "p": 0.0, "q": 0.0}     # 원점에서 시작한다
     limits = {"a": (-C.MAX_A, C.MAX_A), "p": (C.X_MIN, C.X_MAX), "q": (C.Y_MIN, C.Y_MAX)}
 
     def __init__(self, **coefs):
-        self.reach = 2.0            # 폭 손잡이가 꼭짓점에서 떨어진 가로 거리
+        self.reach = 1.5            # 폭 손잡이가 꼭짓점에서 떨어진 가로 거리
         super().__init__(**coefs)
 
     def base(self, u):
@@ -129,7 +129,7 @@ class VertexWeapon(Weapon):
         p = self.coefs["p"]
         side = self.side if C.X_MIN <= p + self.side * self.reach <= C.X_MAX else -self.side
         reach = self.reach
-        while reach > 0.7 and not C.Y_MIN <= self.value(p + side * reach) <= C.Y_MAX:
+        while reach > 0.5 and not C.Y_MIN <= self.value(p + side * reach) <= C.Y_MAX:
             reach -= 0.05
         x = p + side * reach
         return x, clipped(self.value, x)
@@ -141,7 +141,7 @@ class VertexWeapon(Weapon):
         """
         p, q = self.center()
         self.side = 1 if x >= p else -1
-        self.reach = clamp(abs(x - p), 0.7, 6)
+        self.reach = clamp(abs(x - p), 0.5, 4)
         self.set(a=(y - q) / self.base(self.reach))
 
 
@@ -178,7 +178,7 @@ class Absolute(VertexWeapon):
 class Sine(Weapon):
     """a sin(b(x-c)) + d. b 대신 주기 T를 다룬다. b = 2π/T"""
     key, name, general = "sine", "삼각함수", "a sin(b(x-c)) + d"
-    start = {"a": 2.0, "T": 6.0, "c": 6.0, "d": 0.0}
+    start = {"a": 1.0, "T": 4.0, "c": 0.0, "d": 0.0}
     limits = {"a": (-C.MAX_AMPLITUDE, C.MAX_AMPLITUDE), "T": (C.MIN_PERIOD, C.MAX_PERIOD),
               "c": (C.X_MIN, C.X_MAX), "d": (C.Y_MIN, C.Y_MAX)}
     guide = ["물결이 끝없이 되풀이되는 그래프예요.",
@@ -211,7 +211,7 @@ class Sine(Weapon):
 
     def parts(self):
         c = self.coefs
-        return [lead_part(c["a"], "a"), (" sin(", None), ("b", "T"),
+        return [lead_part(c["a"], "a"), ("sin(" if c["a"] == 1 else " sin(", None), ("b", "T"),
                 *shift_parts(c["c"], "c"), (")", None), *plus_part(c["d"], "d")]
 
     def note(self):
@@ -221,7 +221,7 @@ class Sine(Weapon):
 class Cubic(Weapon):
     """a(x-p)³ + m(x-p) + q"""
     key, name, general = "cubic", "삼차함수", "a(x-p)³ + m(x-p) + q"
-    start = {"a": 0.1, "m": -1.9, "p": 8.0, "q": 0.0}
+    start = {"a": 0.4, "m": -1.9, "p": 0.0, "q": 0.0}
     limits = {"a": (-C.CUBIC_MAX_A, C.CUBIC_MAX_A), "m": (-C.CUBIC_MAX_M, C.CUBIC_MAX_M),
               "p": (C.X_MIN, C.X_MAX), "q": (C.Y_MIN, C.Y_MAX)}
     guide = ["중심 (p, q)를 기준으로 점대칭인 S자 그래프예요.",
@@ -256,7 +256,7 @@ class Cubic(Weapon):
         return p + side * u, clamp(q + side * height, C.Y_MIN, C.Y_MAX)
 
     def reshape(self, x, y):
-        """0.1 단위 계수 가운데 봉우리가 마우스에 가장 가까운 a, m을 고른다."""
+        """고를 수 있는 계수 가운데 봉우리가 마우스에 가장 가까운 a, m을 고른다."""
         p, q = self.center()
         self.side = 1 if x >= p else -1
         u, height = abs(x - p), self.side * (y - q)
@@ -267,10 +267,16 @@ class Cubic(Weapon):
 
     @staticmethod
     def shape_choices(sign):
-        """봉우리가 생기려면 a와 m의 부호가 반대여야 한다."""
-        for i in range(1, round(C.CUBIC_MAX_A * 10) + 1):
-            for j in range(1, round(C.CUBIC_MAX_M * 10) + 1):
-                yield sign * i / 10, -sign * j / 10
+        """봉우리가 생기려면 a와 m의 부호가 반대여야 한다.
+
+        봉우리가 화면 폭의 절반보다 멀면 양쪽 다 화면 밖일 수 있어서 뺀다.
+        """
+        farthest = (C.X_MAX - C.X_MIN) / 2
+        for i in range(1, round(C.CUBIC_MAX_A / C.COEF_STEP) + 1):
+            for j in range(1, round(C.CUBIC_MAX_M / C.COEF_STEP) + 1):
+                a, m = i * C.COEF_STEP, j * C.COEF_STEP
+                if m <= 3 * a * farthest ** 2:
+                    yield sign * a, -sign * m
 
     def parts(self):
         c = self.coefs

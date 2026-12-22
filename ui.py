@@ -178,24 +178,24 @@ class Effects:
         elif event.kind == "degree":
             self.float_text(event.text, pos, 26, C.DERIVATIVE if event.value < 0 else C.WEAK, 1.6)
         elif event.kind == "multi":
-            self.float_text(event.text, (8, 3.2), min(64, 34 + 3 * int(event.value)), color, 1.1)
+            self.float_text(event.text, (4, 1.6), min(64, 34 + 3 * int(event.value)), color, 1.1)
             self.shake = max(self.shake, min(12, 2 * event.value))
         elif event.kind == "area":
-            self.float_text(event.text, (8, 5.2), 46, C.INTEGRAL, 2.2)
+            self.float_text(event.text, (4, 2.6), 46, C.INTEGRAL, 2.2)
         elif event.kind == "explode":
             self.shake = 12
         elif event.kind in ("boss_full", "boss_part"):
             big = event.kind == "boss_full"
             self.float_text(event.text, pos, 44 if big else 22, C.WEAK)
             if big:
-                self.float_text("모든 약점 관통!", (8, 4.6), 48, C.WEAK, 1.3)
+                self.float_text("모든 약점 관통!", (4, 2.3), 48, C.WEAK, 1.3)
                 self.shake = 12
         elif event.kind == "phase":
-            self.float_text(event.text, (8, 0), 44, C.WEAK, 2.0)
+            self.float_text(event.text, (4, 0), 44, C.WEAK, 2.0)
         elif event.kind == "boss_dead":
             self.burst(pos, C.WEAK, 90)
         elif event.kind == "leak":
-            self.float_text(event.text, (0.6, event.y), 34, C.WEAK)
+            self.float_text(event.text, (0.3, event.y), 34, C.WEAK)
             self.red, self.shake = 1.0, 8
 
     def handle_all(self, events, weapon):
@@ -206,7 +206,7 @@ class Effects:
 
     def burst(self, pos, color, count):
         for _ in range(count):
-            angle, speed = random.uniform(0, 2 * math.pi), random.uniform(1.5, 7)
+            angle, speed = random.uniform(0, 2 * math.pi), random.uniform(0.8, 3.5)
             self.particles.append([*pos, speed * math.cos(angle), speed * math.sin(angle),
                                    random.uniform(0.3, 0.65), color])
 
@@ -222,7 +222,7 @@ class Effects:
             p[1] += p[3] * dt
             p[4] -= dt
         for t in self.texts:
-            t[2] += 0.5 * dt
+            t[2] += 0.25 * dt
             t[5] -= dt
         self.particles = [p for p in self.particles if p[4] > 0]
         self.texts = [t for t in self.texts if t[5] > 0]
@@ -264,6 +264,12 @@ def skill_color(skill):
 # ── 좌표평면과 그래프 ────────────────────────
 def draw_plane(surface):
     pygame.draw.rect(surface, C.WHITE, PLOT)
+    for i in range(1, 2 * (C.X_MAX - C.X_MIN), 2):      # 0.5칸마다 더 연한 보조선
+        px, _ = to_screen(C.X_MIN + i / 2, 0)
+        pygame.draw.line(surface, C.LIGHT, (px, PLOT.top), (px, PLOT.bottom))
+    for i in range(1, 2 * (C.Y_MAX - C.Y_MIN), 2):
+        _, py = to_screen(0, C.Y_MIN + i / 2)
+        pygame.draw.line(surface, C.LIGHT, (PLOT.left, py), (PLOT.right, py))
     for x in range(C.X_MIN, C.X_MAX + 1):
         px, _ = to_screen(x, 0)
         pygame.draw.line(surface, C.GRID, (px, PLOT.top), (px, PLOT.bottom))
@@ -466,12 +472,13 @@ def draw_battle(surface, battle, control, effects, changed):
     for enemy in battle.enemies:
         draw_enemy(surface, enemy)
     effects.draw(surface, battle.stats.margin)
-    draw_handles(surface, weapon, color, control.handle)    # 적에게 가려지지 않게 맨 위에
     if battle.boss and battle.boss.alive:
         draw_boss_bar(surface, battle.boss)
     effects.draw_texts(surface)
     surface.set_clip(None)
     shake_plot(surface, effects)
+    # 적에게 가려지거나 y축에서 반쪽만 보이지 않게 마지막에 그린다.
+    draw_handles(surface, weapon, color, control.handle)
     draw_formula(surface, weapon, changed)
     draw_panel(surface, battle, weapon)
 
@@ -527,8 +534,8 @@ def draw_learn(surface, control, effects, changed):
     color = C.GRAPH_COLORS[weapon.key]
     draw_graph(surface, weapon, color)
     effects.draw(surface, C.HIT_MARGIN)
-    draw_handles(surface, weapon, color, control.handle)
     surface.set_clip(None)
+    draw_handles(surface, weapon, color, control.handle)
     draw_formula(surface, weapon, changed)
     draw_text(surface, "새 함수!", (PANEL_X, 30), 22, C.GRAY)
     draw_text(surface, weapon.name, (PANEL_X, 58), 38, bold=True)

@@ -39,49 +39,50 @@ class FunctionTest(unittest.TestCase):
         self.assertAlmostEqual(slope(lambda x: x ** 3, 2), 12, places=4)
 
     def test_area(self):
-        self.assertAlmostEqual(area(flat(2).value), 32)
-        self.assertAlmostEqual(area(lambda x: 100), 6 * 16)       # 화면에서 잘린다
-        self.assertAlmostEqual(area(lambda x: 3 * math.sin(math.pi * x / 8)), 96 / math.pi, places=2)
+        self.assertAlmostEqual(area(flat(2).value), 16)
+        self.assertAlmostEqual(area(lambda x: 100), 3 * 8)       # 화면에서 잘린다
+        self.assertAlmostEqual(area(lambda x: 2 * math.sin(math.pi * x / 4)), 32 / math.pi, places=2)
 
     def test_text(self):
-        self.assertEqual(make_weapon("quadratic", a=1, p=10, q=0).text(), "(x - 10)²")
-        self.assertEqual(make_weapon("absolute", a=2, p=10, q=-3).text(), "2|x - 10| - 3")
-        self.assertEqual(make_weapon("cubic", a=0.1, m=-1, p=8, q=1).text(),
-                         "0.1(x - 8)³ - (x - 8) + 1")
+        self.assertEqual(make_weapon("quadratic", a=1, p=5, q=0).text(), "(x - 5)²")
+        self.assertEqual(make_weapon("absolute", a=2, p=5, q=-1.5).text(), "2|x - 5| - 1.5")
+        self.assertEqual(make_weapon("cubic", a=0.1, m=-1, p=6, q=1).text(),
+                         "0.1(x - 6)³ - (x - 6) + 1")
         self.assertEqual(make_weapon("cubic", a=0.1, m=-1.5, p=0, q=0).text(), "0.1x³ - 1.5x")
 
     def test_limits_and_snap(self):
         w = make_weapon("quadratic", a=99, p=3.14159)
-        self.assertEqual((w.coefs["a"], w.coefs["p"]), (2.0, 3.1))
-        self.assertEqual(make_weapon("sine", T=1).coefs["T"], 4)
+        self.assertEqual((w.coefs["a"], w.coefs["p"]), (2.0, 3.15))
+        self.assertEqual(make_weapon("sine", T=1).coefs["T"], C.MIN_PERIOD)
 
     def test_drag_follows_mouse(self):
         for key in ("quadratic", "absolute", "sine"):
             w = make_weapon(key)
-            w.drag("center", 6, 1)
-            w.drag("shape", 8, 3)
-            self.assertAlmostEqual(w.value(8), 3, places=6, msg=key)
-        w = make_weapon("cubic", p=8, q=0)
-        w.drag("shape", 5.5, 3)
-        self.assertLess(math.dist(w.shape_point(), (5.5, 3)), 0.5)
+            self.assertEqual(w.center(), (0, 0), key)       # 원점에서 시작
+            w.drag("center", 3, 0.5)
+            w.drag("shape", 4, 1.5)
+            self.assertAlmostEqual(w.value(4), 1.5, places=6, msg=key)
+        w = make_weapon("cubic", p=4, q=0)
+        w.drag("shape", 2.8, 1.5)
+        self.assertLess(math.dist(w.shape_point(), (2.8, 1.5)), 0.1)
 
     def test_handles_stay_on_screen_and_drag_is_stable(self):
         rng = random.Random(1)
         for key in WEAPONS:
             w = make_weapon(key)
             for _ in range(500):
-                w.drag(rng.choice(["center", "shape"]), rng.uniform(-3, 19), rng.uniform(-9, 9))
+                w.drag(rng.choice(["center", "shape"]), rng.uniform(-2, 10), rng.uniform(-5, 5))
                 for x, y in w.handles().values():
-                    self.assertTrue(-1e-6 <= x <= 16 + 1e-6 and -6 <= y <= 6, (key, w.coefs))
+                    self.assertTrue(C.X_MIN - 1e-6 <= x <= C.X_MAX + 1e-6 and C.Y_MIN <= y <= C.Y_MAX, (key, w.coefs))
                 for value in w.coefs.values():
-                    self.assertAlmostEqual(value * 10, round(value * 10))
+                    self.assertAlmostEqual(value / C.COEF_STEP, round(value / C.COEF_STEP))
 
 
 class HitTest(unittest.TestCase):
     def test_steep_graph_hits_beside(self):
-        f = make_weapon("absolute", a=2, p=8, q=-4).value
-        self.assertTrue(is_hit(f, 10.4, 0, 0.3, 0.2))     # 세로 거리는 0.8이지만 바로 옆
-        self.assertFalse(is_hit(flat(0).value, 10, 0.8, 0.3, 0.2))
+        f = make_weapon("absolute", a=2, p=4, q=-2).value
+        self.assertTrue(is_hit(f, 5.25, 0, 0.2, 0.1))     # 세로 거리는 0.5지만 바로 옆
+        self.assertFalse(is_hit(flat(0).value, 5, 0.5, 0.2, 0.1))
 
     def test_in_area(self):
         self.assertTrue(in_area(flat(-3).value, 5, -1))
@@ -119,13 +120,14 @@ class BattleTest(unittest.TestCase):
     def test_leak_and_loss(self):
         b = new_battle()
         b.hp = 1
-        b.enemies = [Enemy("circle", 0.3, 0)]
+        b.enemies = [Enemy("circle", 0.22, 0)]
         b.update(0.1)
         self.assertTrue(b.lost)
 
     def test_normal_shot_only_pushes_function_enemy(self):
         b = new_battle("integral")
         x_enemy, constant = FunctionEnemy(1, 1, 5, 0), FunctionEnemy(6, 0, 8, 0)
+        constant.x = 7
         b.enemies = [x_enemy, constant]
         b.fire(flat(0))
         self.assertEqual(b.enemies, [x_enemy])
@@ -174,13 +176,13 @@ class BattleTest(unittest.TestCase):
         b = new_battle("integral")
         b.gauge = C.GAUGE_NEED
         e = FunctionEnemy(1, 1, 5, 1)
-        b.enemies = [e, Enemy("square", 8, 2), Enemy("circle", 8, -2)]
+        b.enemies = [e, Enemy("square", 7, 2), Enemy("circle", 7, -2)]
         b.toggle_skill("integral")
-        b.fire(flat(4))
+        b.fire(flat(2.5))
         self.assertEqual((b.gauge, len(b.enemies)), (0, 3))       # 차오른 뒤에 폭발
         b.update(C.INTEGRAL_FILL_TIME)
         self.assertEqual((e.text(), len(b.enemies)), ("(1/2)x²", 2))
-        self.assertAlmostEqual(b.log.best_area, 64)
+        self.assertAlmostEqual(b.log.best_area, 20)
 
     def test_more_hits_charge_faster(self):
         gains = []
@@ -202,7 +204,7 @@ class BossTest(unittest.TestCase):
                     key, coefs = p["answer"]
                     self.assertIn(key, owned)
                     weapon = make_weapon(key, **coefs)
-                    self.assertEqual({k: weapon.coefs[k] for k in coefs}, coefs)  # 한도 안의 0.1 단위
+                    self.assertEqual({k: weapon.coefs[k] for k in coefs}, coefs)  # 한도와 단위에 맞음
                     for x, y in p["points"]:
                         self.assertAlmostEqual(weapon.value(x), y, places=6)
 
@@ -210,10 +212,10 @@ class BossTest(unittest.TestCase):
         b = new_battle()
         b.start_wave(5)
         full = b.boss.max_hp
-        b.fire(flat(4))                                           # 약점 두 개만
+        b.fire(flat(2))                                           # 약점 두 개만
         self.assertEqual(b.boss.hp, full - C.BOSS_PARTIAL_DAMAGE)
         b.shot_wait = 0
-        b.fire(make_weapon("quadratic", a=1, p=10, q=0))
+        b.fire(make_weapon("quadratic", a=2, p=5, q=0))
         self.assertEqual(b.boss.hp, full - C.BOSS_PARTIAL_DAMAGE - C.BOSS_FULL_DAMAGE)
 
     def test_answers_defeat_final_boss(self):

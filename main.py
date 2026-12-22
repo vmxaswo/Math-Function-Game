@@ -66,7 +66,7 @@ class App:
         self.clear_time = 0
         self.effects.clear()
         name = self.battle.boss.name if self.battle.boss else f"웨이브 {number}"
-        self.effects.float_text(name, (8, 2), 64, C.BLACK, 1.5)
+        self.effects.float_text(name, (4, 1), 64, C.BLACK, 1.5)
         self.go("play")
 
     def give_reward(self):

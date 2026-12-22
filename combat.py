@@ -198,7 +198,7 @@ class Battle:
         if next_phase:
             self._event("phase", text="보스의 약점이 바뀌었다!")
         if not self.boss.alive:
-            self._event("boss_dead", 10, 0)
+            self._event("boss_dead", 5, 0)
             self.enemies = []
 
     def _charge(self, count):
