@@ -316,6 +316,25 @@ class ArtTest(unittest.TestCase):
             self.assertAlmostEqual(w.y + y, w.muzzle()[1])
             self.assertGreater(math.cos(angle) * facing, 0.9)
 
+    def test_turning_is_continuous(self):
+        """돌아서는 동안 총구가 높이를 바꾸지 않고, 걸음도 끊기지 않는다."""
+        from characters import PlayerArt
+        w, art = empty_world(), PlayerArt()
+        for _ in range(30):
+            w.update(DT, Controls(move=1))
+            art.update(DT, w)
+        muzzles, phases = [art.gun()[0]], [art.phase]
+        for _ in range(12):
+            w.update(DT, Controls(move=-1))
+            art.update(DT, w)
+            muzzles.append(art.gun()[0])
+            phases.append(art.phase)
+        xs = [x for x, _ in muzzles]
+        self.assertEqual({y for _, y in muzzles}, {C.MUZZLE_Y})
+        self.assertEqual(xs, sorted(xs, reverse=True))
+        self.assertAlmostEqual(xs[-1], -C.MUZZLE_X)
+        self.assertTrue(all(0 < b - a < 0.06 for a, b in zip(phases, phases[1:])))
+
     def test_pose_settles(self):
         """용수철이 튀어 나가지 않고 가라앉는다. 느린 컴퓨터(0.04초)에서도 같다."""
         from characters import PlayerArt

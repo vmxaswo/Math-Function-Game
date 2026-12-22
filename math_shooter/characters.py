@@ -65,6 +65,7 @@ class PlayerArt:
 
     def __init__(self):
         self.aim = self.recoil = self.flinch = 0.0
+        self.phase, self.last_x = 0.0, None     # 걸음의 주기. 달린 거리로 잰다
         self.run = self.air = 0.0           # 달리기·공중 자세가 섞인 정도 (0~1)
         self.turn = 1.0                     # 1이면 오른쪽, -1이면 왼쪽. 돌아서는 동안 그 사이를 지난다
         self.lean = Spring(240, 15)         # 몸통 기울기 (앞이 +)
@@ -97,6 +98,10 @@ class PlayerArt:
         self.run += (running - self.run) * ease
         self.air += ((not world.on_ground) - self.air) * min(1, 22 * dt)
         self.idle = 0.0 if world.moving or not world.on_ground else self.idle + dt
+        # 왼쪽으로 가도 걸음은 앞으로 나아가므로 거리의 절댓값을 더한다.
+        if world.on_ground and self.last_x is not None:
+            self.phase += abs(world.x - self.last_x) / STRIDE
+        self.last_x = world.x
         self.recoil *= math.exp(-13 * dt)
         self.flinch *= math.exp(-7 * dt)
         landed = world.on_ground and not self.was_ground
@@ -119,13 +124,10 @@ class PlayerArt:
         return landed
 
     # ── 자세 (몸 기준 칸 좌표, 앞이 +x) ──
-    def phase(self, world):
-        return world.x * world.facing / STRIDE
-
     def body(self, world):
         """(엉덩이, 허리, 목, 머리)의 위치"""
         # 발을 딛는 가운데서 가장 낮고, 두 발이 뜬 가운데서 가장 높다. 한 주기에 두 번이라 4π이다.
-        bounce = -0.055 * self.run * math.cos(4 * math.pi * (self.phase(world) - STANCE / 2))
+        bounce = -0.055 * self.run * math.cos(4 * math.pi * (self.phase - STANCE / 2))
         still = (1 - self.run) * (1 - self.air)
         breath = 0.016 * still * math.sin(self.time * 2.4)
         low, lean = 1 - self.crouch.value, self.lean.value
@@ -144,22 +146,19 @@ class PlayerArt:
         stand = (-0.19, 0.0, 0.0) if back else (0.17, 0.0, 0.0)
         if not back and self.idle > IDLE_TAP and self.idle % 2.4 < 1.2:
             stand = (0.17, 0.0, 0.45 * abs(math.sin(self.idle * 2 * math.pi / 0.6)))
-        ground = mix(stand, foot_path(self.phase(world) + 0.5 * back), self.run)
+        ground = mix(stand, foot_path(self.phase + 0.5 * back), self.run)
         up = max(-1, min(1, world.vy / C.JUMP_SPEED))
         air = mix(TOP[back], RISE[back], up) if up > 0 else mix(TOP[back], FALL[back], min(1, -1.8 * up))
         return mix(ground, air, self.air)
 
     def width(self):
-        """돌아서는 동안 몸이 좁아 보이는 비율. 부호는 보는 쪽이다."""
-        return math.copysign(max(0.3, abs(self.turn)), self.turn)
+        """위에서 봤을 때 θ만큼 돈 몸이 옆으로 보이는 비율 cos θ (오른쪽 1 → 정면 0 → 왼쪽 -1)"""
+        return math.cos(math.pi * (1 - self.turn) / 2)
 
     def gun(self):
-        """총구의 (x, y)와 총이 향하는 각. 돌아설 때는 총을 머리 위로 넘긴다."""
-        swing = (1 - self.turn) / 2                     # 오른쪽 0 → 왼쪽 1
-        swing = swing * swing * (3 - 2 * swing)
-        angle = self.aim + (math.pi - 2 * self.aim) * swing
-        x = C.MUZZLE_X * math.cos(math.pi * swing)
-        return (x, C.MUZZLE_Y + 1.95 * math.sin(math.pi * swing)), angle
+        """총구의 (x, y)와 총이 향하는 각. 총은 수평으로 든 채 몸과 함께 돈다."""
+        angle = self.aim if self.turn > 0 else math.pi - self.aim
+        return (C.MUZZLE_X * self.width(), C.MUZZLE_Y), angle
 
     def neck(self, world):
         x, y = self.body(world)[2]
@@ -184,7 +183,7 @@ class PlayerArt:
         if world.safe and self.flinch < 0.3 and int(world.safe * 16) % 2:
             return                              # 맞은 자세를 보여준 다음에 깜빡인다
         pen = Pen((210, 190), (105, 145))
-        wide = self.width()
+        wide = math.copysign(max(0.12, abs(self.width())), self.turn)
 
         def px(p):                              # 몸 기준 칸 좌표 → 그림 좌표
             return wide * p[0] * U, -p[1] * U
@@ -203,7 +202,7 @@ class PlayerArt:
         pen.stamp(surface, view(world.x, world.y))
         rise = 0.10 * self.recoil * (1 if self.turn > 0 else -1)        # 반동으로 총구가 들린다
         draw_function_gun(surface, view(world.x + muzzle[0], world.y + muzzle[1]),
-                          angle + rise, 31, 8 * self.recoil)
+                          angle + rise, 31, 8 * self.recoil, abs(self.width()))
 
     def draw_leg(self, pen, px, hip, foot):
         x, y, tilt = foot
@@ -214,7 +213,7 @@ class PlayerArt:
     def draw_arms(self, pen, shoulder, muzzle, angle):
         """두 손으로 총의 뒤쪽을 받친다."""
         side = 1 if self.turn > 0 else -1
-        cos, sin = math.cos(angle), math.sin(angle)
+        cos, sin = math.cos(angle) * abs(self.width()), math.sin(angle)
         for back in (1.02, 1.32):
             back += 0.16 * self.recoil
             grip = (muzzle[0] - back * cos + 0.2 * side * sin, muzzle[1] - back * sin - 0.2 * side * cos)
@@ -222,17 +221,17 @@ class PlayerArt:
             pen.line([(x * U, -y * U) for x, y in (shoulder, elbow, grip)], 6, C.WHITE)
 
 
-def draw_function_gun(surface, muzzle, angle, size, kick=0.0):
+def draw_function_gun(surface, muzzle, angle, size, kick=0.0, wide=1.0):
     """f(x)= 모양의 총. =가 총구이고, 거기서 나가는 총알이 곧 함수의 값이다.
 
-    muzzle은 총구의 화면 좌표, angle은 총이 향하는 각이다.
+    muzzle은 총구의 화면 좌표, angle은 총이 향하는 각, wide는 돌아서는 동안 짧아 보이는 비율이다.
     왼쪽을 볼 때는 글자가 뒤집히지 않도록 =를 왼쪽에 둔 "=f(x)"를 쓴다.
     """
     left = math.cos(angle) < 0
     image = outlined("=f(x)" if left else "f(x)=", "math", size, C.WHITE, 1, 2)
-    back = image.get_width() / 2 + kick
+    back = image.get_width() * wide / 2 + kick
     center = muzzle[0] - back * math.cos(angle), muzzle[1] + back * math.sin(angle)
-    draw_scaled(surface, image, center, angle=math.degrees(angle) - (180 if left else 0))
+    draw_scaled(surface, image, center, wide, angle=math.degrees(angle) - (180 if left else 0))
 
 
 # ── 적 ────────────────────────────────

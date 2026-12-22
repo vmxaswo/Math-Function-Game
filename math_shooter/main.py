@@ -7,7 +7,7 @@ import config as C
 import ui
 from art import shatter
 from backdrop import Backdrop
-from characters import STRIDE, PlayerArt
+from characters import PlayerArt
 from effects import Effects, Sounds
 from tutorial import STEPS, Tutorial
 from world import Controls, World
@@ -170,7 +170,7 @@ class App:
                             jump=self.jump_time > 0, fire=pygame.K_j in self.held)
         if controls.jump and world.on_ground:
             self.jump_time = 0
-        steps = int(world.x / STRIDE * 2)
+        steps = int(self.player.phase * 2)
         world.update(dt, controls)
         events = world.take_events()
         if self.tutorial and self.tutorial.update(dt):
@@ -178,7 +178,7 @@ class App:
         self.player.handle(events)
         if self.player.update(dt, world):
             events.append(("land", world.x, world.y, ""))
-        elif world.on_ground and int(world.x / STRIDE * 2) != steps:
+        elif world.on_ground and int(self.player.phase * 2) != steps:
             events.append(("step", world.x, world.y, ""))
         self.effects.handle(events, world.facing)
 
