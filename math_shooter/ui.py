@@ -33,6 +33,8 @@ def draw_world(surface, world, effects, backdrop, player, level=None, dead=False
         draw_item(surface, item, view, world.time)
     for enemy in world.enemies:
         draw_enemy(surface, enemy, view)
+    if level is None and not dead and not world.shields_broken:
+        draw_shield_help(surface, world, view)
     for bullet in world.bullets:
         draw_bullet(surface, bullet, view)
     if not dead:
@@ -65,8 +67,18 @@ def draw_platforms(surface, world, view):
             pygame.draw.aaline(surface, C.WHITE, (x, y + 4), (x - 11, y + 15))
 
 
+def draw_shield_help(surface, world, view):
+    """처음으로 방패를 깰 때까지 가장 가까운 방패 적 위에 방법을 적어 준다."""
+    shields = [e for e in world.enemies if e.shield and world.camera < e.x < world.camera + C.VIEW_W]
+    if shields:
+        enemy = min(shields, key=lambda e: abs(e.x - world.x))
+        x, y = view(enemy.x, enemy.y + enemy.radius + 1.9)
+        image = outlined("굵은 점선으로 내리꽂기", "body", 20)
+        surface.blit(image, image.get_rect(center=(max(130, min(C.SCREEN_W - 130, x)), y)))
+
+
 def draw_path(surface, world, view):
-    """총알이 날아갈 길. 점선이 앞으로 흘러간다."""
+    """총알이 날아갈 길. 점선이 앞으로 흘러간다. 방패를 넘길 만큼 가파르게 내려오는 곳은 굵다."""
     function, a = world.aim()
     ox, oy = world.muzzle()
     x = advance(function, a, 0.0, 0.25 + world.time * 3 % 0.55)
@@ -75,8 +87,9 @@ def draw_path(surface, world, view):
         y1, y2 = oy + function.value(a, x), oy + function.value(a, end)
         if y1 < 0 or y2 < 0:
             break
+        steep = function.slope(a, end) <= C.SHIELD_SLOPE + 1e-6
         pygame.draw.line(surface, C.WHITE, view(ox + world.facing * x, y1),
-                         view(ox + world.facing * end, y2), 4 if world.loaded else 2)
+                         view(ox + world.facing * end, y2), 7 if steep else 4 if world.loaded else 2)
         x = advance(function, a, x, 0.55)
 
 
@@ -169,7 +182,7 @@ def draw_tally(surface, hp, x, y):
 def draw_function_row(surface, world):
     """함수마다 이름 대신 그래프 모양을 작게 그린다. 못 얻은 것은 점으로만 표시한다."""
     for i, key in enumerate(ORDER):
-        x, y = 34 + i * 82, 688
+        x, y = 34 + i * 82, 684
         if key not in world.owned:
             pygame.draw.circle(surface, C.WHITE, (x + 26, y), 2)
             continue
@@ -183,6 +196,13 @@ def draw_function_row(surface, world):
         size = (high - low) or 1
         points = [(x + 5 + 1.9 * k, y + 14 - 28 * (v - low) / size) for k, v in enumerate(values)]
         pygame.draw.lines(surface, color, False, points, 4 if selected else 2)
+        heat = world.heat(key)
+        if heat >= 1:                           # 과열: 깜빡이는 ×표
+            if world.time % 0.5 < 0.35:
+                for dy in (-17, 17):
+                    pygame.draw.line(surface, color, (x + 4, y - dy), (x + 52, y + dy), 5)
+        if heat > 0:                            # 과열도 막대
+            pygame.draw.rect(surface, C.WHITE, (x - 14, y + 26, 74 * heat, 5))
 
 
 def draw_held_digits(surface, world):

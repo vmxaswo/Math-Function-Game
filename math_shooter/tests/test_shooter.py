@@ -103,6 +103,69 @@ class GunTest(unittest.TestCase):
         self.assertEqual(w.power, {})
 
 
+class HeatTest(unittest.TestCase):
+    def shoot(self, w, times):
+        for _ in range(times):
+            w.fire_wait = 0
+            w.fire()
+
+    def test_same_function_overheats_and_cools(self):
+        w = empty_world()
+        w.owned = ["constant", "linear"]
+        self.shoot(w, C.HEAT_LIMIT)
+        self.assertEqual((w.heat("constant"), w.heat("linear")), (1.0, 0.0))
+        self.assertEqual(w.bullets[-1].damage, C.DAMAGE)
+        self.shoot(w, 1)
+        self.assertEqual(w.bullets[-1].damage, 1)
+        w.current = "linear"
+        self.shoot(w, 1)
+        self.assertEqual(w.bullets[-1].damage, C.DAMAGE)
+        run(w, C.HEAT_WINDOW + 0.1)
+        self.assertEqual(w.heat("constant"), 0)
+
+    def test_no_heat_with_one_function(self):
+        w = empty_world()
+        self.shoot(w, C.HEAT_LIMIT * 2)
+        self.assertEqual(w.bullets[-1].damage, C.DAMAGE)
+
+    def test_coefficient_skips_zero(self):
+        w = empty_world()
+        w.current = "linear"
+        w.change_coef(-C.COEF_STEP)
+        self.assertEqual(w.coefs["linear"], -1.0)
+        w.change_coef(C.COEF_STEP)
+        self.assertEqual(w.coefs["linear"], 1.0)
+        w.change_coef(C.COEF_STEP)
+        self.assertEqual(w.coefs["linear"], 1.1)
+
+
+class ShieldTest(unittest.TestCase):
+    def shot_at_shield(self, a, height, enemy_x):
+        w = empty_world()
+        w.platforms = [(-2, 2, height)] if height else []
+        w.y, w.current, w.coefs["linear"] = height, "linear", a
+        enemy = Enemy("number", 9, enemy_x, 0.55, -1)
+        enemy.shield, enemy.speed = True, 0
+        w.enemies = [enemy]
+        w.fire()
+        run(w, 0.8)
+        return enemy
+
+    def test_flat_shot_is_blocked(self):
+        enemy = self.shot_at_shield(-1.0, 0, 3)
+        self.assertEqual((enemy.shield, enemy.value), (True, 9))
+
+    def test_steep_shot_breaks_shield(self):
+        enemy = self.shot_at_shield(-3.0, 3, 6)
+        self.assertEqual((enemy.shield, enemy.value), (False, 9 - C.DAMAGE))
+
+    def test_shot_from_behind_is_not_blocked(self):
+        enemy = Enemy("number", 9, 3, 0.55, -1)
+        enemy.shield = True
+        self.assertTrue(enemy.blocks(1, 0))
+        self.assertFalse(enemy.blocks(-1, 0))
+
+
 class ArtTest(unittest.TestCase):
     def test_knee_keeps_bone_lengths(self):
         from art import bend

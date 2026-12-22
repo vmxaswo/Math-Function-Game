@@ -23,6 +23,8 @@ class Sounds:
             "fire": self.make(620, 330, 0.07, 0.15), "strong": self.make(260, 70, 0.3, 0.5, 0.3),
             "hit": self.make(300, 210, 0.05, 0.18), "kill": self.make(420, 90, 0.16, 0.34, 0.35),
             "hurt": self.make(200, 60, 0.4, 0.55, 0.2), "pick": self.make(700, 1200, 0.14, 0.28),
+            "block": self.make(1500, 1100, 0.06, 0.2, 0.2), "break": self.make(900, 120, 0.25, 0.45, 0.5),
+            "overheat": self.make(500, 90, 0.35, 0.4, 0.4),
             "unlock": self.make(200, 1600, 0.6, 0.35), "jump": self.make(300, 520, 0.09, 0.14),
         }
 
@@ -98,6 +100,14 @@ class Effects:
                 self.slow = 0.9
                 self.rings.append([x, y, 0.0, 0.35, 26])
                 self.spray(x, y, 40, C.WHITE, 16)
+            elif kind == "block":               # 총알이 방패에 튕겨 나간다
+                self.spray(x, y, 5, C.WHITE, 9, (-facing * 6, 4))
+            elif kind == "break":
+                self.spray(x + facing * -0.6, y, 22, C.WHITE, 13, (facing * 3, 4))
+                self.texts.append(["방패 깨짐", x, y + 2.0, 0.8, 0.8])
+                self.shake, self.stop = max(self.shake, 7), C.STOP_STRONG
+            elif kind == "overheat":
+                self.texts.append(["과열! 다른 함수로", x, y, 1.4, 1.4])
             elif kind == "land":
                 self.dust(x, y, 7)
             elif kind == "step":

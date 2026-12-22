@@ -137,6 +137,20 @@ def body_image(enemy):
 def draw_enemy(surface, enemy, view):
     {"number": draw_number, "wave": draw_wave, "root": draw_root,
      "sum": draw_sum}[enemy.kind](surface, enemy, view)
+    if enemy.shield:
+        draw_shield(surface, enemy, view)
+
+
+def draw_shield(surface, enemy, view):
+    """몸 앞을 가리는 여는 괄호 모양의 방패. 위쪽이 비어 있어 가파르게 내려오는 총알에 약하다."""
+    big = enemy.radius / 0.55
+    front = enemy.x + enemy.direction * (enemy.radius + (0.42 if enemy.value > 9 and enemy.kind == "number" else 0.2))
+    bob = 0.04 * math.sin(enemy.x * 5)
+    points = [(enemy.direction * (0.12 - 0.30 * (i / 8) ** 2) * big * U, -(0.86 + 0.76 * i / 8) * big * U)
+              for i in range(-8, 9)]
+    pen = Pen((60, 170), (30, 160))
+    pen.line(points, 9, C.WHITE)
+    pen.stamp(surface, view(front, bob))
 
 
 def hit_squash(enemy):

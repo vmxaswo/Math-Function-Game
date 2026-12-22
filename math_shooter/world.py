@@ -71,6 +71,8 @@ class World:
         self.digits, self.loaded = [], False
         self.power = {}             # 연산 기호 → 남은 시간
         self.fire_wait = 0.0
+        self.shots = []             # 최근에 쏜 (시각, 함수)
+        self.shields_broken = 0     # 0이면 아직 방패를 깨는 법을 모르는 것으로 보고 도움말을 띄운다
         self.bullets, self.items, self.events = [], [], []
         self.platforms = []         # (왼쪽 x, 오른쪽 x, 높이)
         self.next_platform, self.next_operator = 14.0, 16.0
@@ -93,7 +95,17 @@ class World:
         return True
 
     def change_coef(self, amount):
-        self.coefs[self.current] = snap(self.coefs[self.current] + amount)
+        old, new = self.coefs[self.current], snap(self.coefs[self.current] + amount)
+        if self.current != "constant" and abs(new) < C.COEF_MIN:
+            # a = 0 근처는 건너뛴다. 교과서에서 y = ax²에 a ≠ 0 조건이 붙는 것과 같다.
+            new = -math.copysign(C.COEF_MIN, old) if abs(old) == C.COEF_MIN else math.copysign(C.COEF_MIN, old)
+        self.coefs[self.current] = new
+
+    def heat(self, key):
+        """과열도: 최근 HEAT_WINDOW초 동안 이 함수로 쏜 수 / 한도. 1이면 과열"""
+        if len(self.owned) < 2:         # 바꿀 함수가 없을 때는 과열도 없다
+            return 0.0
+        return min(1.0, sum(k == key for _, k in self.shots) / C.HEAT_LIMIT)
 
     def toggle_digit(self):
         """들고 있는 첫 숫자를 식에 끼우거나 다시 뺀다."""
@@ -117,6 +129,7 @@ class World:
         self.time += dt
         self.safe = max(0, self.safe - dt)
         self.fire_wait = max(0, self.fire_wait - dt)
+        self.shots = [s for s in self.shots if self.time - s[0] < C.HEAT_WINDOW]
         self.power = {k: t - dt for k, t in self.power.items() if t > dt}
         self._move_player(dt, controls)
         if controls.fire:
@@ -165,6 +178,14 @@ class World:
             damage *= 1 + self.digits.pop(0)
             radius = C.DIGIT_BULLET_RADIUS
             self.loaded = False
+        else:                       # 숫자 탄은 과열과 상관없다
+            before = self.heat(self.current)
+            self.shots.append((self.time, self.current))
+            if before >= 1:
+                damage = max(1, round(damage * C.HEAT_DAMAGE))
+                radius = C.BULLET_RADIUS * 0.6
+            elif self.heat(self.current) >= 1:
+                self._event("overheat", self.x, self.y + 2.2)
         offsets = (-C.TIMES_SPREAD, 0, C.TIMES_SPREAD) if "×" in self.power else (0,)
         for offset in offsets:
             self.bullets.append(Bullet(function, a + offset, self.muzzle(), self.facing,
@@ -193,6 +214,14 @@ class World:
             if (enemy.alive and enemy not in bullet.ignore
                     and self.camera - 1 < enemy.x < self.camera + C.VIEW_W + 0.5
                     and math.dist((x, y), (enemy.x, enemy.y)) <= enemy.radius + bullet.radius):
+                if enemy.blocks(bullet.direction, bullet.function.slope(bullet.a, bullet.t)):
+                    self._event("block", x, y)
+                    bullet.alive = False
+                    return
+                if enemy.shield:                # 한 번 넘겨 맞히면 방패가 깨진다
+                    enemy.shield = False
+                    self.shields_broken += 1
+                    self._event("break", enemy.x, enemy.y)
                 enemy.hurt(bullet.damage)
                 self._event("hit", x, y, f"-{bullet.damage}")
                 bullet.alive = False
@@ -249,7 +278,8 @@ class World:
         self.spawn_wait = self.spawn_gap() * self.rng.uniform(0.7, 1.3)
         behind = self.distance >= C.BEHIND_FROM and self.rng.random() < C.BEHIND_CHANCE
         x = self.camera - 1.5 if behind else self.camera + C.VIEW_W + 1.5
-        self.enemies.append(make_enemy(self.rng, self.distance, x, 1 if behind else -1))
+        self.enemies.append(make_enemy(self.rng, self.distance, x, 1 if behind else -1,
+                                       len(self.owned) >= C.SHIELD_FUNCTIONS))
 
     # ── 아이템 ──
     def _pick_items(self, dt):
