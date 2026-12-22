@@ -24,7 +24,7 @@ RUN_SPEED = 7.0
 JUMP_SPEED = 14.5
 GRAVITY = 32.0
 PLAYER_W, PLAYER_H = 0.7, 1.7
-MUZZLE_X, MUZZLE_Y = 0.8, 1.1   # 발밑에서 잰 총구 위치. 여기가 함수의 원점이다
+MUZZLE_X, MUZZLE_Y = 1.8, 1.1   # 발밑에서 잰 총구 위치. 여기가 함수의 원점이다
 HURT_SAFE_TIME = 1.3            # 맞은 뒤 무적 시간
 
 # ── 총과 조준 ─────────────────────────────
@@ -80,8 +80,8 @@ ENEMIES = {
 SPEED_SPREAD = 0.2              # 적마다 빠르기를 ±20% 다르게 해 한곳에 겹치지 않게 한다
 # 방패는 앞에서 오는 총알을 막는다. 그래프가 이 기울기 이하로 내려올 때만 넘어간다.
 SHIELD_SLOPE = -0.5
-SHIELD_SPEED = 0.7              # 방패를 들면 걸음이 느려진다
-SHIELD_CHANCE = 0.3             # 걷는 적이 방패를 들고 나올 확률
+SHIELD_SPEED = 0.7              # 방패를 들면 느려진다
+SHIELD_CHANCE = 0.3             # 땅의 적이 방패를 들고 나올 확률
 SHIELD_FUNCTIONS = 3            # 함수가 이만큼 모이면(이차함수부터) 나온다
 # 총을 든 숫자는 나를 조준해 직선으로 쏜다. 쏘기 직전에 총구에 고리가 모인다.
 GUN_FROM = 60.0                 # 이 거리부터 나온다

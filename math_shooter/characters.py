@@ -1,10 +1,12 @@
 """주인공과 적의 움직임 그리기"""
 import math
+from functools import lru_cache
 
 import pygame
 
 import config as C
-from art import Pen, bend, draw_scaled, outlined, render
+from art import Pen, bend, draw_scaled, outlined
+from enemies import SYMBOLS
 
 U = C.UNIT
 STRIDE = 2.7            # 두 걸음에 나아가는 거리(칸)
@@ -93,8 +95,11 @@ class PlayerArt:
         self.draw_leg(pen, px, world, hip, 0.0)
         pen.dot(px(neck[0] + 0.05, neck[1] + 0.29 + breath), 11.5, C.WHITE)
         pen.line([px(neck[0] - 0.07, neck[1] + 0.03), px(neck[0] + 0.09, neck[1] + 0.03)], 5, C.BLACK)
-        self.draw_gun(pen, px, neck)
+        self.draw_arms(pen, px, neck)
         pen.stamp(surface, foot)
+        angle = self.aim if face > 0 else math.pi - self.aim
+        draw_function_gun(surface, view(world.x + face * C.MUZZLE_X, world.y + C.MUZZLE_Y),
+                          angle, 31, 8 * self.recoil)
 
     def draw_leg(self, pen, px, world, hip, offset):
         if not world.on_ground:                 # 공중: 올라갈 때는 접고 내려올 때는 편다
@@ -108,21 +113,28 @@ class PlayerArt:
         pen.line([px(*hip), px(*knee), px(*step)], 7, C.WHITE)
         pen.line([px(*step), px(step[0] + 0.12, step[1])], 6, C.WHITE)
 
-    def draw_gun(self, pen, px, neck):
+    def draw_arms(self, pen, px, neck):
+        """두 손으로 총의 뒤쪽을 받친다."""
         cos, sin = math.cos(self.aim), math.sin(self.aim)
-        kick = 0.16 * self.recoil
-
-        def on_gun(back, up=0.0):               # 총구에서 뒤로 back, 위로 up 떨어진 곳
-            back += kick
-            return (C.MUZZLE_X - back * cos - up * sin, C.MUZZLE_Y - back * sin + up * cos)
-
         shoulder = (neck[0], neck[1] - 0.08)
-        for grip in (on_gun(0.22, -0.05), on_gun(0.50, -0.08)):
-            elbow = bend(shoulder, grip, 0.30, 0.32, -1)
+        for back in (1.02, 1.32):
+            back += 0.16 * self.recoil
+            grip = (C.MUZZLE_X - back * cos + 0.2 * sin, C.MUZZLE_Y - back * sin - 0.2 * cos)
+            elbow = bend(shoulder, grip, 0.42, 0.42, -1)
             pen.line([px(*shoulder), px(*elbow), px(*grip)], 6, C.WHITE)
-        pen.line([px(*on_gun(0.0)), px(*on_gun(0.62))], 6, C.WHITE)
-        pen.line([px(*on_gun(0.24)), px(*on_gun(0.60))], 10, C.WHITE)
-        pen.line([px(*on_gun(0.52, -0.02)), px(*on_gun(0.58, -0.20))], 6, C.WHITE)
+
+
+def draw_function_gun(surface, muzzle, angle, size, kick=0.0):
+    """f(x)= 모양의 총. =가 총구이고, 거기서 나가는 총알이 곧 함수의 값이다.
+
+    muzzle은 총구의 화면 좌표, angle은 총이 향하는 각이다.
+    왼쪽을 볼 때는 글자가 뒤집히지 않도록 =를 왼쪽에 둔 "=f(x)"를 쓴다.
+    """
+    left = math.cos(angle) < 0
+    image = outlined("=f(x)" if left else "f(x)=", "math", size, C.WHITE, 1, 2)
+    back = image.get_width() / 2 + kick
+    center = muzzle[0] - back * math.cos(angle), muzzle[1] + back * math.sin(angle)
+    draw_scaled(surface, image, center, angle=math.degrees(angle) - (180 if left else 0))
 
 
 # ── 적 ────────────────────────────────
@@ -131,9 +143,45 @@ def glyph_size(kind, value):
 
 
 def body_image(enemy):
-    """맞은 순간에는 흑백이 뒤집혀 속이 빈 글자가 된다."""
-    color = C.BLACK if enemy.flash else C.WHITE
-    return outlined(enemy.glyph(), "math", glyph_size(enemy.kind, enemy.last_value), color, 1)
+    """적의 몸. 팔다리 없이, 체력이 들어 있는 수식 그 자체다."""
+    return expression(enemy.kind, enemy.value if enemy.alive else enemy.last_value, enemy.flash > 0)
+
+
+@lru_cache(maxsize=400)
+def expression(kind, value, flash):
+    """숫자 n, 적분 ∫n dx, 제곱근 √n, 합 Σ(k=1부터 n까지)의 그림. 맞은 순간에는 흑백이 뒤집힌다."""
+    color, text = C.BLACK if flash else C.WHITE, str(value)
+
+    def part(letters, size, weight=1):
+        return outlined(letters, "math", size, color, weight)
+
+    main = part(text if kind == "number" else SYMBOLS[kind], glyph_size(kind, value))
+    if kind == "number":
+        return main
+    w, h = main.get_size()
+    if kind == "wave":
+        number, dx = part(text, 46), part("dx", 34)
+        pieces = [(main, 0, 0), (number, w - 4, h / 2 - number.get_height() / 2),
+                  (dx, w + number.get_width() - 6, h / 2 - number.get_height() / 2 + 8)]
+    elif kind == "sum":
+        top, bottom = part(text, 34), part("k=1", 28)
+        pieces = [(main, 0, top.get_height() - 4), (top, w / 2 - top.get_width() / 2, 0),
+                  (bottom, w / 2 - bottom.get_width() / 2, top.get_height() + h - 8)]
+    else:
+        number = part(text, 46)
+        pieces = [(main, 0, 4), (number, w - 5, h - number.get_height() + 2)]
+    width = max(x + image.get_width() for image, x, _ in pieces)
+    height = max(y + image.get_height() for image, _, y in pieces)
+    left = min(x for _, x, _ in pieces)
+    result = pygame.Surface((int(width - left) + 6, int(height) + 1), pygame.SRCALPHA)
+    if kind == "root":                          # 근호의 지붕
+        bar = pygame.Rect(w - 10, 6, width - w + 12, 4)
+        pygame.draw.rect(result, C.BLACK if not flash else C.WHITE, bar.inflate(4, 6))
+    for image, x, y in pieces:
+        result.blit(image, (x - left, y))
+    if kind == "root":
+        pygame.draw.rect(result, color, bar)
+    return result
 
 
 def draw_enemy(surface, enemy, view, world):
@@ -146,23 +194,13 @@ def draw_enemy(surface, enemy, view, world):
 
 
 def draw_enemy_gun(surface, enemy, view, world):
-    """나를 겨누는 총. 쏘기 직전에는 총구로 고리가 좁혀 든다."""
+    """나를 겨누는 f(x)=. 쏘기 직전에는 = 앞으로 고리가 좁혀 든다."""
     angle = enemy.gun_angle(world.x, world.y + 0.9)
-    cos, sin = math.cos(angle), math.sin(angle)
-
-    def at(ahead, up=0.0):
-        ahead += enemy.reach - 1
-        return (ahead * cos - up * sin) * U, -(ahead * sin + up * cos) * U
-
-    down = -0.2 if cos > 0 else 0.2             # 손잡이는 언제나 아래쪽
-    pen = Pen((170, 170), (85, 85))
-    pen.line([at(0.45), at(0.98)], 6, C.WHITE)
-    pen.line([at(0.45), at(0.75)], 10, C.WHITE)
-    pen.line([at(0.55), at(0.50, down)], 6, C.WHITE)
-    pen.stamp(surface, view(enemy.x, enemy.y))
+    muzzle = view(enemy.x + enemy.reach * math.cos(angle), enemy.y + enemy.reach * math.sin(angle))
+    draw_function_gun(surface, muzzle, angle, 28)
     if enemy.reload < C.GUN_WARN:
         left = enemy.reload / C.GUN_WARN
-        pygame.draw.circle(surface, C.WHITE, view(enemy.x + enemy.reach * cos, enemy.y + enemy.reach * sin), 8 + 22 * left, 3)
+        pygame.draw.circle(surface, C.WHITE, muzzle, 8 + 22 * left, 3)
 
 
 def draw_shield(surface, enemy, view):
@@ -182,80 +220,39 @@ def hit_squash(enemy):
     return 0.28 * enemy.flash / 0.12
 
 
-def draw_legs(surface, enemy, view, hip, spread, stride, width):
-    """발이 미끄러지지 않게 나아간 거리로 걸음을 정한다."""
-    r = int(enemy.radius * U)
-    pen = Pen((4 * r, 3 * r), (2 * r, 2 * r))
-    for side, offset in ((-1, 0.0), (1, 0.5)):
-        ahead, lift = foot_path(enemy.x * enemy.direction / stride + offset, stride / 4, hip * 0.55)
-        start = (side * spread * U, -hip * U)
-        foot = ((side * spread + ahead * enemy.direction) * U, -lift * U)
-        bone = hip * U * 0.62
-        knee = bend(start, foot, bone, bone, -enemy.direction)
-        pen.line([start, knee, foot, (foot[0] + enemy.direction * width * 1.4, foot[1])], width, C.WHITE)
-    pen.stamp(surface, view(enemy.x, enemy.y - enemy.radius + 0.05))
-
-
 def draw_number(surface, enemy, view):
-    """숫자에 다리가 달려 뒤뚱뒤뚱 걷는다."""
-    step = enemy.x * enemy.direction / 1.3 * 2 * math.pi
-    hop, squash = 0.05 * abs(math.sin(step)), hit_squash(enemy)
-    image = body_image(enemy)
-    draw_legs(surface, enemy, view, 0.42, 0.13, 1.3, 5)
-    x, y = view(enemy.x, enemy.y - enemy.radius + 0.36 + hop)
-    height = image.get_height() * (1 - squash)
-    draw_scaled(surface, image, (x, y - height / 2), 1 + squash, 1 - squash,
-                -enemy.direction * 5 + 5 * math.sin(step))
+    """숫자는 땅에 살짝 뜬 채 나아가는 쪽으로 기울어 미끄러진다."""
+    image, squash = body_image(enemy), hit_squash(enemy)
+    phase = enemy.time * 3.2
+    x, y = view(enemy.x, enemy.y - enemy.radius + 0.14 + 0.07 * math.sin(phase))
+    lean = -enemy.direction * (9 if enemy.speed else 0)
+    draw_scaled(surface, image, (x, y - image.get_height() * (1 - squash) / 2),
+                1 + squash, 1 - squash, lean + 3 * math.cos(phase))
 
 
 def draw_wave(surface, enemy, view):
-    """∫는 나아가는 방향으로 몸을 기울이며, 지나온 사인 곡선을 꼬리로 남긴다."""
-    image = body_image(enemy)
-    for i in range(5, 26, 4):                   # 조금 전의 위치를 식으로 다시 계산한다
-        ends = [view(enemy.x - enemy.direction * enemy.speed * back,
-                     enemy.base_y + 1.3 * math.sin(2.5 * (enemy.time - back)))
-                for back in (i * 0.035, (i + 2) * 0.035)]
-        pygame.draw.line(surface, C.WHITE, *ends, 3 if i < 14 else 2)
+    """∫n dx는 사인 곡선을 타고 난다. 사인을 미분한 코사인만큼 몸을 튼다."""
     squash = hit_squash(enemy)
-    draw_scaled(surface, image, view(enemy.x, enemy.y), 1 + squash, 1 - squash,
-                wave_tilt(enemy, enemy.time))
-    x, y = view(enemy.x, enemy.y)
-    label = outlined(str(enemy.value), "math", 28)
-    surface.blit(label, label.get_rect(midleft=(x + 34, y - 34)))   # 적분의 위끝 자리
-
-
-def wave_tilt(enemy, t):
-    """사인을 미분하면 코사인. 그 기울기만큼 몸을 튼다."""
-    return -enemy.direction * 18 + 26 * enemy.direction * math.cos(2.5 * t)
+    draw_scaled(surface, body_image(enemy), view(enemy.x, enemy.y), 1 + squash, 1 - squash,
+                14 * enemy.direction * math.cos(2.5 * enemy.time))
 
 
 def draw_root(surface, enemy, view):
-    """√는 체력을 근호 안에 품고 통통 튄다. 땅에 닿을 때 납작해진다."""
+    """√n은 통통 튄다. 땅에 닿을 때 납작해진다."""
     height = enemy.y - enemy.radius
     squash = max(0, 0.34 - height) * 0.9 + hit_squash(enemy)
-    root, number = body_image(enemy), outlined(str(enemy.value), "math", 46, C.WHITE, 1)
-    w, h = root.get_width() + number.get_width() + 2, root.get_height() + 4
-    image = pygame.Surface((w, h), pygame.SRCALPHA)
-    image.blit(root, (0, 4))
-    bar = pygame.Rect(root.get_width() - 7, 6, number.get_width() + 8, 4)
-    pygame.draw.rect(image, C.BLACK, bar.inflate(4, 6))
-    pygame.draw.rect(image, C.WHITE, bar)
-    image.blit(number, (root.get_width() - 2, h - number.get_height() - 2))
-    x, y = view(enemy.x, enemy.y - enemy.radius)
-    draw_scaled(surface, image, (x, y - h * (1 - squash) / 2), 1 + squash, 1 - squash,
+    image = body_image(enemy)
+    x, y = view(enemy.x, height)
+    draw_scaled(surface, image, (x, y - image.get_height() * (1 - squash) / 2), 1 + squash, 1 - squash,
                 8 * math.cos(3 * enemy.time) * (1 if height > 0.3 else 0))
 
 
 def draw_sum(surface, enemy, view):
-    """거대한 Σ. 숫자를 낳기 직전에 몸을 움츠렸다가 뱉는다."""
+    """거대한 Σ. 떠서 다가오다가, 숫자를 낳기 직전에 몸을 움츠렸다가 뱉는다."""
     left = 1 - enemy.time % C.SUM_EVERY / C.SUM_EVERY
     charge = max(0, 0.18 - left) * 1.1 - max(0, left - 0.93) * 3
     squash = charge + hit_squash(enemy) * 0.5
-    step = enemy.x * enemy.direction / 1.4 * 2 * math.pi
     image = body_image(enemy)
-    draw_legs(surface, enemy, view, 0.5, 0.42, 1.4, 9)
-    x, y = view(enemy.x, 0.46 + 0.05 * abs(math.sin(step)))
+    x, y = view(enemy.x, 0.12 + 0.08 * math.sin(enemy.time * 1.8))
     draw_scaled(surface, image, (x, y - image.get_height() * (1 - squash) / 2),
-                1 + squash, 1 - squash, 2.5 * math.sin(step))
-    label = outlined(str(enemy.value), "math", 32)
-    surface.blit(label, label.get_rect(midbottom=(x, y - image.get_height() - 8)))
+                1 + squash, 1 - squash, 2 * math.sin(enemy.time * 1.3))

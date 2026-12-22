@@ -202,8 +202,11 @@ class World:
                 self._event("overheat", self.x, self.y + 2.2)
         offsets = (-C.TIMES_SPREAD, 0, C.TIMES_SPREAD) if "×" in self.power else (0,)
         for offset in offsets:
-            self.bullets.append(Bullet(function, a + offset, self.muzzle(), self.facing,
-                                       damage, radius, "÷" in self.power))
+            bullet = Bullet(function, a + offset, self.muzzle(), self.facing,
+                            damage, radius, "÷" in self.power)
+            self._check_barrel(bullet)
+            if bullet.alive:
+                self.bullets.append(bullet)
         self.fire_wait = C.FIRE_COOLDOWN * (C.MINUS_COOLDOWN if "-" in self.power else 1)
         self._event("strong" if radius > C.BULLET_RADIUS else "fire", *self.muzzle())
         return True
@@ -219,8 +222,15 @@ class World:
         self.bullets = [b for b in self.bullets if b.alive]
         self._remove_dead()
 
-    def _check_bullet(self, bullet):
+    def _check_barrel(self, bullet):
+        """총이 길어서, 총구보다 가까이 붙은 적은 총신에 닿은 것으로 보고 맞힌다."""
         x, y = bullet.pos
+        for back in (1.2, 0.8, 0.4):
+            if bullet.alive:
+                self._check_bullet(bullet, (x - bullet.direction * back, y))
+
+    def _check_bullet(self, bullet, pos=None):
+        x, y = pos or bullet.pos
         if y < 0 or bullet.travelled > C.BULLET_RANGE or y > C.VIEW_TOP + 6:
             bullet.alive = False
             return
@@ -289,7 +299,8 @@ class World:
     def _enemy_guns(self, dt):
         for enemy in self.enemies:
             seen = self.camera < enemy.x < self.camera + C.VIEW_W
-            if not enemy.gun or not seen or abs(enemy.x - self.x) > C.GUN_RANGE:
+            if not enemy.gun or not seen or not (
+                    enemy.reach + 0.7 < abs(enemy.x - self.x) < C.GUN_RANGE):
                 continue
             enemy.reload -= dt
             if enemy.reload <= 0:

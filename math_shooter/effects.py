@@ -88,6 +88,10 @@ class Effects:
                 self.spray(x, y, 7, C.WHITE, 8, (-facing * 3, 2))
                 self.texts.append([text.replace("-", "−"), x, y + 0.5, 0.55, 0.55])
                 self.stop = max(self.stop, C.STOP_HIT)
+                # 3을 빼면 1이 세 개 떨어져 나간다.
+                for _ in range(min(6, int(text[1:]))):
+                    push = (facing * random.uniform(1, 6), random.uniform(3, 8))
+                    self.shards.append(Shard(outlined("1", "math", 26), x, y, push))
             elif kind == "kill":
                 self.explode(x, y, *text.split(" "), facing)
             elif kind == "hurt":

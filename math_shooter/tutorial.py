@@ -37,7 +37,7 @@ STEPS = (
     Step("1 2", "함수 바꾸기", "너무 높아서 상수함수로는 안 닿아요. 2번 일차함수를 고르고 a를 올려요.",
          platforms=((6, 10, 6.3),), targets=((3, 8, 6.3),), owned=("constant", "linear")),
     Step("W S", "방패 넘기기", "발판에 올라가 일차함수의 a를 −3쯤으로 내려요. 기울기가 −0.5 이하로 내려꽂히면 깨져요.",
-         platforms=((-3.6, -1.4, 2.4),), targets=((6, 3.2, 0, True),), owned=("constant", "linear")),
+         platforms=((-3.6, -1.4, 2.4),), targets=((6, 4.15, 0, True),), owned=("constant", "linear")),
     Step("J", "총 든 적", "하얀 고리는 적의 총알이에요. 뛰어서 피하거나 쏴서 없애요.",
          targets=((9, 9, 0, False, True),), owned=("constant", "linear")),
 )

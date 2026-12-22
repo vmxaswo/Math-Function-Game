@@ -67,6 +67,16 @@ class GunTest(unittest.TestCase):
         run(w, 0.1)
         self.assertLess(w.bullets[0].pos[0], w.x)
 
+    def test_touching_enemy_can_be_hit(self):
+        """긴 총 때문에 못 맞히는 거리가 있으면 안 된다."""
+        for i in range(30):
+            w = empty_world()
+            w.enemies = [Enemy("number", 50, 0.7 + i * 0.1, 0.55, -1)]
+            w.enemies[0].speed = 0
+            w.fire()
+            run(w, 0.25)
+            self.assertLess(w.enemies[0].value, 50, w.enemies[0].x)
+
     def test_number_is_hp(self):
         w = empty_world()
         w.enemies = [Enemy("number", 5, 5, 0.9, -1)]
@@ -156,7 +166,7 @@ class ShieldTest(unittest.TestCase):
         self.assertEqual((enemy.shield, enemy.value), (True, 9))
 
     def test_steep_shot_breaks_shield(self):
-        enemy = self.shot_at_shield(-3.0, 3, 6)
+        enemy = self.shot_at_shield(-3.0, 3, 7)
         self.assertEqual((enemy.shield, enemy.value), (False, 9 - C.DAMAGE))
 
     def test_shot_from_behind_is_not_blocked(self):

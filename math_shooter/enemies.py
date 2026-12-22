@@ -29,8 +29,8 @@ class Enemy:
 
     @property
     def reach(self):
-        """몸에서 총구까지의 거리. 두 자리 숫자는 몸이 넓어서 총을 더 내민다."""
-        return 1.35 if self.value > 9 else 1.0
+        """몸에서 총구(=)까지의 거리. 두 자리 숫자는 몸이 넓어서 총을 더 내민다."""
+        return 2.2 if self.value > 9 else 1.85
 
     def gun_angle(self, x, y):
         """총에서 (x, y)를 바라보는 각"""
