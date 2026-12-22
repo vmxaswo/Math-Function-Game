@@ -119,6 +119,35 @@ class ArtTest(unittest.TestCase):
         self.assertAlmostEqual(near - far, 0.2 * stride)
 
 
+class ColorTest(unittest.TestCase):
+    def test_outlined_text_keeps_its_shape(self):
+        """테두리를 둘러도 글자 모양이 그대로이고, 투명한 곳에 흰색이 숨어 있지 않다."""
+        import pygame
+        pygame.font.init()
+        from art import outlined, render
+        for text, weight in (("11", 0), ("0 처치", 0), ("24", 1)):
+            name = "body" if "처" in text else "math"
+            plain, image = render(text, name, 58, C.WHITE, weight), outlined(text, name, 58, C.WHITE, weight)
+            for x in range(plain.get_width()):
+                for y in range(plain.get_height()):
+                    if plain.get_at((x, y))[3] == 255:
+                        self.assertEqual(image.get_at((x + 3, y + 3)), (255, 255, 255, 255))
+            corner = image.get_at((0, 0))
+            self.assertEqual(corner, (0, 0, 0, 0))
+
+    def test_backdrop_is_only_black_and_white(self):
+        import pygame
+        pygame.font.init()
+        from backdrop import Backdrop
+        surface = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
+        for level in (1, 8):
+            Backdrop().draw(surface, 10, 1.0, level)
+            colors = {surface.get_at((x, y))[:3] for x in range(0, C.SCREEN_W, 3)
+                      for y in range(0, C.SCREEN_H, 3)}
+            self.assertLessEqual(colors, {C.BLACK, C.WHITE})
+        self.assertEqual(len(colors), 2)
+
+
 class WorldTest(unittest.TestCase):
     def test_starts_with_single_one(self):
         w = World(random.Random(1))

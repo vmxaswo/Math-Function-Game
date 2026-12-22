@@ -50,9 +50,9 @@ python math_shooter/main.py
 
 ## 화면
 
-- 검정, 흰색, 노랑 하나만 쓴다. 적은 흰색, 내 것(총알, 조준선, 아이템)은 노랑이다.
+- 흰색과 검은색 두 가지만 쓴다. 적은 흰 글자, 아이템과 고른 것은 흰 바탕에 검은 글자다.
+- 먼 배경은 회색 대신 흰 점의 밀도로 어둡기를 나타낸다 (`art.py`의 `Dither`).
 - 체력은 왼쪽 위의 빗금, 가진 함수는 왼쪽 아래의 작은 그래프로 보여준다.
-- 화면이 느리면 `config.py`에서 `BLOOM = 0`, `GRAIN = False`로 바꾼다.
 
 ## 파일
 
@@ -63,7 +63,7 @@ python math_shooter/main.py
 - `characters.py`: 주인공과 적의 동작 (관절은 코사인 법칙으로 계산)
 - `backdrop.py`: 함수를 얻을 때마다 쌓이는 배경
 - `effects.py`: 조각, 불꽃, 흔들림, 순간 멈춤, 효과음
-- `art.py`: 글꼴, 글자 조각내기, 빛 번짐
+- `art.py`: 글꼴, 글자 조각내기, 회색을 점으로 바꾸기
 - `ui.py`: 상태 표시와 시작·결과 화면
 - `fonts/`: Black Han Sans, IBM Plex Sans KR, GFS Didot (모두 SIL OFL, 같은 폴더에 라이선스)
 - `main.py`: 실행과 키보드 입력

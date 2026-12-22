@@ -4,7 +4,7 @@ import math
 import pygame
 
 import config as C
-from art import Pen, bend, draw_scaled, render
+from art import Pen, bend, draw_scaled, outlined, render
 
 U = C.UNIT
 STRIDE = 2.7            # 두 걸음에 나아가는 거리(칸)
@@ -86,11 +86,11 @@ class PlayerArt:
         breath = 0.0 if world.moving else 0.015 * math.sin(self.time * 2.4)
         self.draw_leg(pen, px, world, hip, 0.5)
         scarf = [((x - world.x) * U, -(y - world.y) * U) for x, y in self.scarf]
-        pen.line(scarf, 9, C.ACCENT, 3)
+        pen.line(scarf, 9, C.WHITE, 3)
         pen.line([px(*hip), px(neck[0], neck[1] + breath)], 8, C.WHITE)
         self.draw_leg(pen, px, world, hip, 0.0)
         pen.dot(px(neck[0] + 0.05, neck[1] + 0.29 + breath), 11.5, C.WHITE)
-        pen.line([px(neck[0] - 0.07, neck[1] + 0.03), px(neck[0] + 0.09, neck[1] + 0.03)], 9, C.ACCENT)
+        pen.line([px(neck[0] - 0.07, neck[1] + 0.03), px(neck[0] + 0.09, neck[1] + 0.03)], 5, C.BLACK)
         self.draw_gun(pen, px, neck)
         pen.stamp(surface, foot)
 
@@ -129,8 +129,9 @@ def glyph_size(kind, value):
 
 
 def body_image(enemy):
-    color = C.ACCENT if enemy.flash else C.WHITE
-    return render(enemy.glyph(), "math", glyph_size(enemy.kind, enemy.last_value), color, 1)
+    """맞은 순간에는 흑백이 뒤집혀 속이 빈 글자가 된다."""
+    color = C.BLACK if enemy.flash else C.WHITE
+    return outlined(enemy.glyph(), "math", glyph_size(enemy.kind, enemy.last_value), color, 1)
 
 
 def draw_enemy(surface, enemy, view):
@@ -147,14 +148,13 @@ def draw_legs(surface, enemy, view, hip, spread, stride, width):
     """발이 미끄러지지 않게 나아간 거리로 걸음을 정한다."""
     r = int(enemy.radius * U)
     pen = Pen((4 * r, 3 * r), (2 * r, 2 * r))
-    color = C.ACCENT if enemy.flash else C.WHITE
     for side, offset in ((-1, 0.0), (1, 0.5)):
         ahead, lift = foot_path(enemy.x * enemy.direction / stride + offset, stride / 4, hip * 0.55)
         start = (side * spread * U, -hip * U)
         foot = ((side * spread + ahead * enemy.direction) * U, -lift * U)
         bone = hip * U * 0.62
         knee = bend(start, foot, bone, bone, -enemy.direction)
-        pen.line([start, knee, foot, (foot[0] + enemy.direction * width * 1.4, foot[1])], width, color)
+        pen.line([start, knee, foot, (foot[0] + enemy.direction * width * 1.4, foot[1])], width, C.WHITE)
     pen.stamp(surface, view(enemy.x, 0.05))
 
 
@@ -171,18 +171,18 @@ def draw_number(surface, enemy, view):
 
 
 def draw_wave(surface, enemy, view):
-    """∫는 나아가는 방향으로 몸을 기울이며 잔상을 남긴다."""
+    """∫는 나아가는 방향으로 몸을 기울이며, 지나온 사인 곡선을 꼬리로 남긴다."""
     image = body_image(enemy)
-    for back in (0.30, 0.20, 0.10):             # 조금 전의 위치를 식으로 다시 계산한다
-        t = enemy.time - back
-        x = enemy.x - enemy.direction * enemy.speed * back
-        draw_scaled(surface, image, view(x, enemy.base_y + 1.3 * math.sin(2.5 * t)),
-                    angle=wave_tilt(enemy, t), alpha=int(85 - 230 * back))
+    for i in range(5, 26, 4):                   # 조금 전의 위치를 식으로 다시 계산한다
+        ends = [view(enemy.x - enemy.direction * enemy.speed * back,
+                     enemy.base_y + 1.3 * math.sin(2.5 * (enemy.time - back)))
+                for back in (i * 0.035, (i + 2) * 0.035)]
+        pygame.draw.line(surface, C.WHITE, *ends, 3 if i < 14 else 2)
     squash = hit_squash(enemy)
     draw_scaled(surface, image, view(enemy.x, enemy.y), 1 + squash, 1 - squash,
                 wave_tilt(enemy, enemy.time))
     x, y = view(enemy.x, enemy.y)
-    label = render(str(enemy.value), "math", 26, C.WHITE)
+    label = outlined(str(enemy.value), "math", 28)
     surface.blit(label, label.get_rect(midleft=(x + 34, y - 34)))   # 적분의 위끝 자리
 
 
@@ -195,14 +195,14 @@ def draw_root(surface, enemy, view):
     """√는 체력을 근호 안에 품고 통통 튄다. 땅에 닿을 때 납작해진다."""
     height = enemy.y - enemy.radius
     squash = max(0, 0.34 - height) * 0.9 + hit_squash(enemy)
-    color = C.ACCENT if enemy.flash else C.WHITE
-    root = body_image(enemy)
-    number = render(str(enemy.value), "math", 46, color, 1)
-    w, h = root.get_width() + number.get_width() + 8, root.get_height() + 4
+    root, number = body_image(enemy), outlined(str(enemy.value), "math", 46, C.WHITE, 1)
+    w, h = root.get_width() + number.get_width() + 2, root.get_height() + 4
     image = pygame.Surface((w, h), pygame.SRCALPHA)
     image.blit(root, (0, 4))
-    pygame.draw.rect(image, color, (root.get_width() - 3, 4, number.get_width() + 11, 4))
-    image.blit(number, (root.get_width() + 2, h - number.get_height() - 4))
+    bar = pygame.Rect(root.get_width() - 7, 6, number.get_width() + 8, 4)
+    pygame.draw.rect(image, C.BLACK, bar.inflate(4, 6))
+    pygame.draw.rect(image, C.WHITE, bar)
+    image.blit(number, (root.get_width() - 2, h - number.get_height() - 2))
     x, y = view(enemy.x, enemy.y - enemy.radius)
     draw_scaled(surface, image, (x, y - h * (1 - squash) / 2), 1 + squash, 1 - squash,
                 8 * math.cos(3 * enemy.time) * (1 if height > 0.3 else 0))
@@ -219,5 +219,5 @@ def draw_sum(surface, enemy, view):
     x, y = view(enemy.x, 0.46 + 0.05 * abs(math.sin(step)))
     draw_scaled(surface, image, (x, y - image.get_height() * (1 - squash) / 2),
                 1 + squash, 1 - squash, 2.5 * math.sin(step))
-    label = render(str(enemy.value), "math", 30, C.WHITE)
+    label = outlined(str(enemy.value), "math", 32)
     surface.blit(label, label.get_rect(midbottom=(x, y - image.get_height() - 8)))

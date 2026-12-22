@@ -6,7 +6,7 @@ from array import array
 import pygame
 
 import config as C
-from art import draw_text, ease_out, shatter
+from art import ease_out, outlined, shatter
 from characters import glyph_size
 from functions import FUNCTIONS
 
@@ -78,12 +78,12 @@ class Effects:
             if kind in ("fire", "strong"):
                 big = kind == "strong"
                 self.muzzle = [x, y, facing, 0.07 if big else 0.045, 2.0 if big else 1.0]
-                self.spray(x, y, 9 if big else 3, C.ACCENT, 9, (facing * 6, 1))
+                self.spray(x, y, 9 if big else 3, C.WHITE, 9, (facing * 6, 1))
                 if big:
                     self.shake, self.stop = 10, C.STOP_STRONG
             elif kind == "hit":
-                self.spray(x, y, 7, C.ACCENT, 8, (-facing * 3, 2))
-                self.texts.append([text.replace("-", "−"), x, y + 0.5, C.ACCENT, 0.55, 0.55])
+                self.spray(x, y, 7, C.WHITE, 8, (-facing * 3, 2))
+                self.texts.append([text.replace("-", "−"), x, y + 0.5, 0.55, 0.55])
                 self.stop = max(self.stop, C.STOP_HIT)
             elif kind == "kill":
                 self.explode(x, y, *text.split(" "), facing)
@@ -91,13 +91,13 @@ class Effects:
                 self.shake, self.stop, self.invert = 16, C.STOP_HURT, 0.09
                 self.spray(x, y, 18, C.WHITE, 11)
             elif kind == "pick":
-                self.texts.append([text, x, y + 0.7, C.ACCENT, 1.1, 1.1])
+                self.texts.append([text, x, y + 0.7, 1.1, 1.1])
                 self.rings.append([x, y, 0.0, 0.3, 1.2])
             elif kind == "unlock":
                 self.banner, self.banner_time = FUNCTIONS[text], 4.0
                 self.slow = 0.9
                 self.rings.append([x, y, 0.0, 0.35, 26])
-                self.spray(x, y, 40, C.ACCENT, 16)
+                self.spray(x, y, 40, C.WHITE, 16)
             elif kind == "land":
                 self.dust(x, y, 7)
             elif kind == "step":
@@ -126,7 +126,7 @@ class Effects:
     def dust(self, x, y, count):
         for _ in range(count):
             self.sparks.append([x, y + 0.05, random.uniform(-3, 3), random.uniform(0.4, 2.2),
-                                random.uniform(0.15, 0.35), C.GRAY, 5])
+                                random.uniform(0.15, 0.35), C.WHITE, 5])
 
     # ── 시간 ──
     def game_time(self, dt):
@@ -155,13 +155,13 @@ class Effects:
             s[3] -= s[6] * game_dt
             s[4] -= game_dt
         for t in self.texts:
-            t[2] += 1.6 * game_dt * t[4] / t[5]
-            t[4] -= game_dt
+            t[2] += 1.6 * game_dt * t[3] / t[4]
+            t[3] -= game_dt
         for r in self.rings:
             r[2] += game_dt
         self.shards = [s for s in self.shards if s.life > 0][-260:]
         self.sparks = [s for s in self.sparks if s[4] > 0]
-        self.texts = [t for t in self.texts if t[4] > 0]
+        self.texts = [t for t in self.texts if t[3] > 0]
         self.rings = [r for r in self.rings if r[2] < r[3]]
 
     # ── 그리기 ──
@@ -169,23 +169,22 @@ class Effects:
         for x, y, age, life, size in self.rings:
             if age > 0:
                 t = age / life
-                pygame.draw.circle(surface, C.ACCENT if size > 20 else C.WHITE, view(x, y),
+                pygame.draw.circle(surface, C.WHITE, view(x, y),
                                    size * C.UNIT * ease_out(t), max(1, int(9 * (1 - t))))
         for s in self.shards:
-            image = pygame.transform.rotate(s.image, s.angle)
-            if s.life < 0.3:
-                image.set_alpha(int(850 * s.life))
+            # 흐려지는 대신 작아지며 사라진다.
+            image = pygame.transform.rotozoom(s.image, s.angle, min(1, s.life / 0.3))
             surface.blit(image, image.get_rect(center=view(s.x, s.y)))
         for x, y, vx, vy, life, color, _ in self.sparks:        # 불꽃은 날아가는 방향으로 길쭉하다
             tail = view(x - vx * 0.035, y - vy * 0.035)
             pygame.draw.line(surface, color, view(x, y), tail, 1 + int(life * 9))
         if self.muzzle:
             self.draw_muzzle(surface, view)
-        for text, x, y, color, life, full in self.texts:
+        for text, x, y, life, full in self.texts:
             fresh = max(0, 1 - (full - life) / 0.12)            # 튀어나오듯 커졌다가 줄어든다
             name = "math" if text[0] == "−" else "body"
-            draw_text(surface, text, view(x, y), name, int((30 if name == "math" else 19) * (1 + 0.6 * fresh)),
-                      color, "center", 255 * min(1, life / 0.25))
+            image = outlined(text, name, int((32 if name == "math" else 20) * (1 + 0.6 * fresh)))
+            surface.blit(image, image.get_rect(center=view(x, y)))
 
     def draw_muzzle(self, surface, view):
         x, y, facing, _, size = self.muzzle

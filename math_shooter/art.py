@@ -33,26 +33,50 @@ def render(text, name, size, color=C.WHITE, weight=0):
     return result.subsurface(result.get_bounding_rect()).copy()
 
 
-def draw_text(surface, text, pos, name="body", size=20, color=C.WHITE, anchor="topleft", alpha=255):
+@lru_cache(maxsize=1200)
+def outlined(text, name, size, color=C.WHITE, weight=0, edge=3):
+    """반대색 테두리를 두른 글자. 배경의 점이나 다른 흰 물체와 겹쳐도 또렷하다."""
+    front = render(text, name, size, color, weight)
+    w, h = front.get_size()
+    result = pygame.Surface((w + 2 * edge, h + 2 * edge), pygame.SRCALPHA)
+    back = render(text, name, size, C.BLACK if color == C.WHITE else C.WHITE, weight)
+    for i in range(16):
+        angle = math.pi * i / 8
+        result.blit(back, (edge + edge * math.cos(angle), edge + edge * math.sin(angle)))
+    result.blit(front, (edge, edge))
+    # 투명한 픽셀에 숨은 색이 남으면 돌릴 때 회색 실선이 생긴다. 테두리 색으로 통일한다.
+    shape = pygame.mask.from_surface(result, 0)
+    clean = pygame.Surface(result.get_size(), pygame.SRCALPHA)
+    clean.fill((*(C.BLACK if color == C.WHITE else C.WHITE), 0))
+    shape.to_surface(clean, setsurface=result, unsetcolor=None)
+    result = clean
+    return result
+
+
+def draw_text(surface, text, pos, name="body", size=20, color=C.WHITE, anchor="topleft"):
     image = render(text, name, size, color)
     rect = image.get_rect(**{anchor: pos})
-    if alpha < 255:
-        image = image.copy()
-        image.set_alpha(max(0, int(alpha)))
     surface.blit(image, rect)
     return rect
 
 
-def draw_scaled(surface, image, center, sx=1.0, sy=1.0, angle=0.0, alpha=255):
+def draw_label(surface, text, pos, name="body", size=20, anchor="topleft", pad=(8, 1)):
+    """흰 네모에 검은 글자. 고른 것이나 눌러야 할 것을 눈에 띄게 한다."""
+    image = render(text, name, size, C.BLACK)
+    box = image.get_rect().inflate(2 * pad[0], 2 * pad[1])
+    setattr(box, anchor, pos)
+    pygame.draw.rect(surface, C.WHITE, box)
+    surface.blit(image, image.get_rect(center=box.center))
+    return box
+
+
+def draw_scaled(surface, image, center, sx=1.0, sy=1.0, angle=0.0):
     """늘이고 찌그러뜨리고 돌려서 그린다."""
     if sx != 1 or sy != 1:
         size = (max(1, int(image.get_width() * sx)), max(1, int(image.get_height() * sy)))
         image = pygame.transform.smoothscale(image, size)
     if angle:
         image = pygame.transform.rotozoom(image, angle, 1)
-    if alpha < 255:                     # 투명도는 돌린 뒤에 줘야 사라지지 않는다
-        image = image.copy()
-        image.set_alpha(alpha)
     surface.blit(image, image.get_rect(center=center))
 
 
@@ -97,38 +121,46 @@ def bend(start, end, upper, lower, way):
 
 
 class Pen:
-    """3배 크기로 그린 뒤 줄여서 매끈한 선을 얻는다. 좌표는 기준점에서 잰 픽셀."""
-    SCALE = 3
+    """3배 크기로 그린 뒤 줄여서 매끈한 선을 얻는다. 좌표는 기준점에서 잰 픽셀.
+
+    먼저 검은 테두리를 모두 그리고 그 위에 본래 색을 그려, 배경과 섞이지 않게 한다.
+    """
+    SCALE, EDGE = 3, 3
 
     def __init__(self, size, origin):
         self.size, self.origin = size, origin
-        self.surface = pygame.Surface((size[0] * 3, size[1] * 3), pygame.SRCALPHA)
-
-    def at(self, p):
-        return (p[0] + self.origin[0]) * self.SCALE, (p[1] + self.origin[1]) * self.SCALE
+        self.strokes = []
 
     def dot(self, p, radius, color):
-        pygame.draw.circle(self.surface, color, self.at(p), radius * self.SCALE)
+        self.strokes.append(([p], radius * 2, radius * 2, color))
 
     def line(self, points, width, color, end_width=None):
         """끝이 둥근 굵은 선. end_width를 주면 끝으로 갈수록 가늘어진다."""
-        end_width = width if end_width is None else end_width
-        count = max(1, len(points) - 1)
-        for i, (a, b) in enumerate(zip(points, points[1:])):
-            wa = width + (end_width - width) * i / count
-            wb = width + (end_width - width) * (i + 1) / count
-            length = math.dist(a, b)
-            self.dot(a, wa / 2, color)
-            self.dot(b, wb / 2, color)
-            if length > 0.01:
-                nx, ny = -(b[1] - a[1]) / length / 2, (b[0] - a[0]) / length / 2
-                shape = [(a[0] + nx * wa, a[1] + ny * wa), (b[0] + nx * wb, b[1] + ny * wb),
-                         (b[0] - nx * wb, b[1] - ny * wb), (a[0] - nx * wa, a[1] - ny * wa)]
-                pygame.draw.polygon(self.surface, color, [self.at(p) for p in shape])
+        self.strokes.append((points, width, width if end_width is None else end_width, color))
 
     def stamp(self, surface, pos):
-        image = pygame.transform.smoothscale(self.surface, self.size)
+        big = pygame.Surface((self.size[0] * self.SCALE, self.size[1] * self.SCALE), pygame.SRCALPHA)
+        for points, start, end, _ in self.strokes:
+            self._draw(big, points, start + 2 * self.EDGE, end + 2 * self.EDGE, C.BLACK)
+        for points, start, end, color in self.strokes:
+            self._draw(big, points, start, end, color)
+        image = pygame.transform.smoothscale(big, self.size)
         surface.blit(image, (pos[0] - self.origin[0], pos[1] - self.origin[1]))
+
+    def _draw(self, big, points, start, end, color):
+        k, (ox, oy) = self.SCALE, self.origin
+        points = [((x + ox) * k, (y + oy) * k) for x, y in points]
+        count = max(1, len(points) - 1)
+        widths = [k * (start + (end - start) * i / count) for i in range(len(points))]
+        for p, w in zip(points, widths):
+            pygame.draw.circle(big, color, p, w / 2)
+        for a, b, wa, wb in zip(points, points[1:], widths, widths[1:]):
+            length = math.dist(a, b)
+            if length > 0.01:
+                nx, ny = -(b[1] - a[1]) / length / 2, (b[0] - a[0]) / length / 2
+                pygame.draw.polygon(big, color, [
+                    (a[0] + nx * wa, a[1] + ny * wa), (b[0] + nx * wb, b[1] + ny * wb),
+                    (b[0] - nx * wb, b[1] - ny * wb), (a[0] - nx * wa, a[1] - ny * wa)])
 
 
 def ease_out(t):
@@ -136,42 +168,29 @@ def ease_out(t):
     return 1 - (1 - max(0, min(1, t))) ** 3
 
 
-# ── 화면 전체 효과 ───────────────────────────
-class Lens:
-    """빛 번짐, 가장자리 어둠, 필름 입자"""
+# ── 회색을 흰 점과 검은 점으로 바꾸기 ────────────────
+class Dither:
+    """어두운 회색 그림을 '드문드문 찍힌 흰 점'으로 바꾼다. (순서 디더링)
+
+    4×4 칸마다 서로 다른 기준값을 두고, 밝기가 기준보다 크면 흰 점, 아니면 검은 점을 찍는다.
+    그래서 밝기가 곧 흰 점의 비율이 된다.
+    """
+    ORDER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+    BRIGHTEST = 120             # 배경에서 쓰는 가장 밝은 값
 
     def __init__(self):
-        size = (C.SCREEN_W, C.SCREEN_H)
-        self.big = pygame.Surface(size)
-        small = pygame.Surface((64, 36))
-        for x in range(64):
-            for y in range(36):
-                far = math.hypot((x - 31.5) / 32, (y - 17.5) / 18)
-                small.set_at((x, y), (int(255 * max(0, min(1, 1.28 - 0.42 * far ** 2))),) * 3)
-        self.dark = pygame.transform.smoothscale(small, size)
-        self.grains = [self.make_grain(seed) for seed in range(4)]
-        self.frame = 0
+        self.size = (C.SCREEN_W // 2, C.SCREEN_H // 2)
+        self.small = pygame.Surface(self.size)
+        self.limits = pygame.Surface(self.size)
+        for x in range(self.size[0]):
+            for y in range(self.size[1]):
+                limit = int((self.ORDER[y % 4][x % 4] + 0.5) / 16 * self.BRIGHTEST)
+                self.limits.set_at((x, y), (limit,) * 3)
 
-    @staticmethod
-    def make_grain(seed):
-        noise = random.Random(seed).randbytes(640 * 360)
-        # 밝기 0~7의 아주 약한 잡음
-        gray = bytes(v for b in noise for v in (b // 32,) * 3)
-        image = pygame.image.frombuffer(gray, (640, 360), "RGB")
-        # convert: 화면과 같은 형식으로 바꿔 두면 겹쳐 그리기가 훨씬 빠르다.
-        return pygame.transform.scale(image, (C.SCREEN_W, C.SCREEN_H)).convert()
-
-    def darken(self, surface):
-        """가장자리를 어둡게. 상태 표시를 그리기 전에 불러야 글자가 흐려지지 않는다."""
-        surface.blit(self.dark, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-
-    def glow(self, surface):
-        if C.BLOOM:
-            half = pygame.transform.smoothscale(surface, (320, 180))
-            tiny = pygame.transform.smoothscale(half, (80, 45))
-            tiny.fill((C.BLOOM,) * 3, special_flags=pygame.BLEND_RGB_MULT)
-            pygame.transform.smoothscale(tiny, (C.SCREEN_W, C.SCREEN_H), self.big)
-            surface.blit(self.big, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
-        if C.GRAIN:
-            self.frame += 1
-            surface.blit(self.grains[self.frame // 3 % 4], (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+    def apply(self, surface):
+        pygame.transform.scale(surface, self.size, self.small)
+        # 기준값을 빼면 어두운 곳은 0이 되고, 남은 값을 거듭 두 배 하면 모두 255가 된다.
+        self.small.blit(self.limits, (0, 0), special_flags=pygame.BLEND_RGB_SUB)
+        for _ in range(8):
+            self.small.blit(self.small.copy(), (0, 0), special_flags=pygame.BLEND_RGB_ADD)
+        pygame.transform.scale(self.small, (C.SCREEN_W, C.SCREEN_H), surface)

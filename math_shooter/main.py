@@ -5,7 +5,7 @@ import pygame
 
 import config as C
 import ui
-from art import Lens, shatter
+from art import shatter
 from backdrop import Backdrop
 from characters import STRIDE, PlayerArt
 from effects import Effects, Sounds
@@ -43,7 +43,7 @@ class App:
         pygame.key.stop_text_input()        # 한글 입력 상태여도 키가 먹게 한다
         self.canvas = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
         self.effects = Effects(Sounds())
-        self.backdrop, self.lens = Backdrop(), Lens()
+        self.backdrop = Backdrop()
         for digit in range(1, 10):          # 자주 쓰는 조각을 미리 잘라 둔다
             shatter(str(digit), 66 + digit // 2, C.WHITE)
         self.best = load_best()
@@ -168,7 +168,6 @@ class App:
         title = self.screen == "title"
         ui.draw_world(self.canvas, self.world, self.effects, self.backdrop, self.player,
                       level=5 if title else None, dead=self.screen in ("dying", "result"))
-        self.lens.darken(self.canvas)
         if title:
             ui.draw_title(self.canvas, self.screen_time, self.best)
         elif self.screen == "play":
@@ -178,7 +177,6 @@ class App:
         if self.paused:
             ui.draw_pause(self.canvas)
         self.effects.draw_invert(self.canvas)
-        self.lens.glow(self.canvas)
         w, h = self.window.get_size()
         scale = min(w / C.SCREEN_W, h / C.SCREEN_H)
         view = pygame.Rect(0, 0, max(1, int(C.SCREEN_W * scale)), max(1, int(C.SCREEN_H * scale)))

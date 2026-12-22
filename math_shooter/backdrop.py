@@ -1,23 +1,25 @@
-"""배경 연출. 함수를 얻을 때마다 검은 공간에 한 겹씩 쌓인다. 적이 묻히지 않게 아주 어둡게 그린다."""
+"""배경 연출. 함수를 얻을 때마다 검은 공간에 한 겹씩 쌓인다. 회색으로 그린 뒤 흰 점과 검은 점으로 바꾼다."""
 import math
 import random
 
 import pygame
 
 import config as C
-from art import render
+from art import Dither, render
 
 
 def gray(level):
-    return (level, level, level + 3)
+    """마지막에 흰 점의 밀도로 바뀔 밝기"""
+    return (level, level, level)
 
 
 class Backdrop:
     def __init__(self):
+        self.dither = Dither()
         rng = random.Random(11)
         self.numerals = [(i * 520 + rng.uniform(0, 140), rng.uniform(20, 260), digit, size) for i, (digit, size)
                          in enumerate((("3", 300), ("8", 380), ("2", 260), ("5", 420), ("7", 300)))]
-        self.words = [(i * 560 + rng.uniform(0, 160), rng.uniform(70, 400), word) for i, word in
+        self.words = [(i * 900 + rng.uniform(0, 200), rng.uniform(110, 330), word) for i, word in
                       enumerate(["a² + b² = c²", "x = (−b ± √D) / 2a", "sin²θ + cos²θ = 1",
                                  "log ab = log a + log b", "1 + 2 + 3 + … + n = n(n + 1) / 2"])]
 
@@ -25,17 +27,18 @@ class Backdrop:
         surface.fill(C.BLACK)
         # 뒤에 있는 것부터 그린다. (필요한 단계, 그리는 함수)
         for need, layer in ((8, self.rays), (3, self.big_numerals), (5, self.unit_circle),
-                            (6, self.solids), (4, self.formulas), (7, self.waves), (2, self.crosses)):
+                            (6, self.solids), (4, self.formulas), (7, self.waves)):
             if level >= need:
                 layer(surface, camera * C.UNIT, time)
+        if level > 1:
+            self.dither.apply(surface)
+            self.grid_dots(surface, camera * C.UNIT)
 
-    def crosses(self, surface, shift, time):
-        """모눈의 교차점만 남긴 십자 표시"""
+    def grid_dots(self, surface, shift):
+        """모눈의 교차점"""
         for i in range(12):
             for j in range(5):
-                x, y = (i * 128 - shift * 0.35) % 1536 - 64, 60 + j * 128
-                pygame.draw.line(surface, gray(48), (x - 5, y), (x + 5, y))
-                pygame.draw.line(surface, gray(48), (x, y - 5), (x, y + 5))
+                surface.fill(C.WHITE, ((i * 128 - shift * 0.35) % 1536 - 64, 60 + j * 128, 3, 3))
 
     def big_numerals(self, surface, shift, time):
         for x, y, text, size in self.numerals:
@@ -44,8 +47,8 @@ class Backdrop:
 
     def formulas(self, surface, shift, time):
         for x, y, text in self.words:
-            image = render(text, "math", 34, gray(52))
-            surface.blit(image, ((x - shift * 0.25) % 2800 - 700, y))
+            image = render(text, "math", 68, gray(62), 1)
+            surface.blit(image, ((x - shift * 0.25) % 4700 - 1100, y))
 
     def unit_circle(self, surface, shift, time):
         """단위원을 도는 점의 높이가 사인 곡선이 된다."""
@@ -84,7 +87,7 @@ class Backdrop:
 
     def waves(self, surface, shift, time):
         """지평선의 산맥은 사인 여러 개를 더한 곡선이다."""
-        for depth, (height, level, speed) in enumerate(((150, 8, 0.12), (100, 11, 0.22), (55, 14, 0.38))):
+        for depth, (height, level, speed) in enumerate(((150, 0, 0.12), (100, 5, 0.22), (55, 5, 0.38))):
             points = [(0, C.GROUND_Y)]
             for px in range(0, C.SCREEN_W + 21, 20):
                 x = (px + shift * speed) / 100 + depth * 7
@@ -92,7 +95,7 @@ class Backdrop:
                 points.append((px, C.GROUND_Y - height - 26 * y))
             points.append((C.SCREEN_W, C.GROUND_Y))
             pygame.draw.polygon(surface, gray(level), points)
-            pygame.draw.aalines(surface, gray(level + 32), False, points[1:-1])
+            pygame.draw.lines(surface, gray(70), False, points[1:-1], 2)
 
     def rays(self, surface, shift, time):
         """소실점에서 퍼지는 선"""
