@@ -95,7 +95,7 @@ class GunTest(unittest.TestCase):
         w.digits = [4]
         w.coefs["linear"] = -0.5
         self.assertEqual(w.next_mix(), ("4", 4, 1))
-        self.assertEqual(w.aim()[1], -4)            # 아래로 겨누던 방향은 유지
+        self.assertEqual(w.aim()[1], -0.5)          # 계수는 바뀌지 않는다
         w.fire()
         self.assertEqual(w.bullets[0].damage, C.DAMAGE * 5)
         self.assertEqual((w.digits, w.loaded, w.aim()[1]), ([], None, -0.5))
@@ -114,29 +114,17 @@ class GunTest(unittest.TestCase):
         self.assertEqual([t for t, _, _ in mixes([3, 3])], ["3", "3+3", "3×3", "3÷3"])    # 0은 뺀다
         self.assertEqual([t for t, _, _ in mixes([3, 4])], ["3", "3+4", "3−4", "3×4"])    # 안 나누어떨어짐
 
-    def test_mixed_shot_uses_both_and_cools(self):
+    def test_mixed_shot_only_changes_power(self):
         w = empty_world()
         w.owned, w.current, w.digits = ORDER[:2], "linear", [3, 4, 5]
-        w.shots = [(0.0, "linear")] * C.HEAT_LIMIT + [(0.0, "constant")] * 5
+        w.coefs["linear"] = -1.5
+        w.shots = [(0.0, "linear")] * C.HEAT_LIMIT
         while not w.loaded or w.loaded[0] != "3×4":
             w.next_mix()
-        self.assertEqual(w.aim()[1], 12)
+        self.assertEqual(w.aim()[1], -1.5)
         w.fire()
-        self.assertEqual(w.bullets[0].damage, C.DAMAGE * 13)
-        self.assertEqual((w.digits, w.heat("linear")), ([5], 0))
-        self.assertGreater(w.heat("constant"), 0)
-
-    def test_big_sine_still_crosses_zero_at_five(self):
-        """a가 커도 sin(πx/5)의 근 x = 5는 그대로다."""
-        for value in (6, 12, 20):
-            w = empty_world()
-            w.owned, w.current, w.digits, w.mix = ORDER[:6], "sine", [value], 1
-            enemy = Enemy("number", 99, w.muzzle()[0] + 5, 0.55, -1)
-            enemy.speed = 0
-            w.enemies = [enemy]
-            w.fire()
-            run(w, 3)
-            self.assertLess(enemy.value, 99, value)
+        self.assertEqual((w.bullets[0].damage, w.bullets[0].a), (C.DAMAGE * 13, -1.5))
+        self.assertEqual((w.digits, w.heat("linear")), ([5], 1.0))      # 과열은 그대로
 
     def test_tangent_comes_back_after_asymptote(self):
         for a, side in ((1.0, 1), (-1.0, -1)):
@@ -303,7 +291,6 @@ class TutorialTest(unittest.TestCase):
             if goal is None and w.current == "constant":
                 w.coefs["constant"] = 0.0
             if t.index == 6:
-                w.current, w.x = "sine", 0.0
                 while w.digits and (not w.loaded or w.loaded[1] != 12):
                     w.next_mix()
             w.update(DT, c)

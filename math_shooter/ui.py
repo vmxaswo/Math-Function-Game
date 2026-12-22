@@ -135,16 +135,16 @@ def draw_hud(surface, world, effects):
 
 
 def draw_formula(surface, world):
-    """계수 a만 흑백을 뒤집어 보여준다. 숫자를 끼우면 더 크게 보인다."""
+    """계수 a만 흑백을 뒤집어 보여준다."""
     function, a = world.aim()
     before, number, after = function.parts(a)
     left, right = render(before, "math", 44), render(after, "math", 44)
-    middle = render(number, "math", 58 if world.loaded else 44, C.BLACK)
+    middle = render(number, "math", 44, C.BLACK)
     width = left.get_width() + middle.get_width() + right.get_width() + 34
     x = 640 - width / 2
     pygame.draw.rect(surface, C.BLACK, (x - 14, 12, width + 28, 64))    # 배경 점을 가린다
     surface.blit(left, (x, 44 - left.get_height() / 2))
-    box = pygame.Rect(0, 0, middle.get_width() + 18, 62 if world.loaded else 48)
+    box = pygame.Rect(0, 0, middle.get_width() + 18, 48)
     box.midleft = (x + left.get_width() + 6, 44)
     pygame.draw.rect(surface, C.WHITE, box)
     surface.blit(middle, middle.get_rect(center=box.center))
@@ -204,7 +204,7 @@ def draw_function_row(surface, world):
 
 
 def draw_held_digits(surface, world):
-    """앞의 두 숫자가 조합할 숫자다. 끼우면 흰 바탕에 계산식을 보여준다."""
+    """앞의 두 숫자가 조합할 숫자다. 끼우면 흰 바탕에 계산식과 피해를 보여준다."""
     if not world.digits:
         return
     used = world.loaded[2] if world.loaded else 0
@@ -216,8 +216,11 @@ def draw_held_digits(surface, world):
         text, value, _ = world.loaded
         if used > 1:
             text += f" = {value}".replace("-", "−")
-        x = draw_label(surface, text, (x, 712), "math", 44, "bottomright", (9, -4)).left - 12
-    draw_text(surface, "K", (x, 700), "title", 20, anchor="bottomright")
+        box = draw_label(surface, text, (x, 712), "math", 44, "bottomright", (9, -4))
+        x = box.left - 12
+    key = draw_text(surface, "K", (x, 700), "title", 20, anchor="bottomright")
+    if world.loaded:
+        draw_text(surface, f"피해 {world.power_damage()}", (key.left - 14, 701), "body", 20, anchor="bottomright")
 
 
 def draw_banner(surface, effects):

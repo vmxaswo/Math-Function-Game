@@ -39,7 +39,6 @@ BULLET_RANGE = 26.0             # 곡선을 따라 날아가는 최대 길이
 BULLET_STEP = 0.15              # 이만큼씩 나눠 움직여 적을 뚫고 지나가지 않게 한다
 DAMAGE = 3
 DIGIT_BULLET_RADIUS = 0.34
-DIGIT_SPEED, DIGIT_RANGE = 40.0, 80.0    # 숫자 탄은 가파른 길도 끝까지 가도록 빠르고 멀리 난다
 WALL_SPAN = 26.0                # 점근선이 있는 함수는 가로로 이만큼까지 난다
 MAX_DIGITS = 5                  # 들고 다닐 수 있는 숫자 개수
 DIGIT_DROP_CHANCE = 0.3
