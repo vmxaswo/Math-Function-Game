@@ -213,7 +213,7 @@ class World:
         for enemy in self.enemies:
             if not enemy.alive:
                 self.kills += 1
-                self._event("kill", enemy.x, enemy.y)
+                self._event("kill", enemy.x, enemy.y, f"{enemy.kind} {enemy.glyph()}")
                 if self.rng.random() < C.DIGIT_DROP_CHANCE:
                     self.items.append(Item("digit", str(self.rng.randint(1, 9)), enemy.x, enemy.y,
                                            C.DIGIT_LIFE))

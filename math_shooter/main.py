@@ -5,6 +5,10 @@ import pygame
 
 import config as C
 import ui
+from art import Lens, shatter
+from backdrop import Backdrop
+from characters import STRIDE, PlayerArt
+from effects import Effects, Sounds
 from world import Controls, World
 
 BEST_PATH = Path(__file__).resolve().parent / C.BEST_FILE
@@ -26,10 +30,10 @@ def save_best(value):
 
 
 class App:
-    """title → play → result → play → ..."""
+    """title → play → dying → result → play → ..."""
 
     def __init__(self):
-        pygame.mixer.pre_init(ui.Sounds.RATE, -16, 1, 512, allowedchanges=0)
+        pygame.mixer.pre_init(Sounds.RATE, -16, 1, 512, allowedchanges=0)
         pygame.init()
         pygame.display.set_caption("수직선 위의 총잡이")
         info = pygame.display.Info()
@@ -38,17 +42,28 @@ class App:
             (int(C.SCREEN_W * scale), int(C.SCREEN_H * scale)), pygame.RESIZABLE)
         pygame.key.stop_text_input()        # 한글 입력 상태여도 키가 먹게 한다
         self.canvas = pygame.Surface((C.SCREEN_W, C.SCREEN_H))
-        self.effects = ui.Effects(ui.Sounds())
-        self.backdrop = ui.Backdrop()
+        self.effects = Effects(Sounds())
+        self.backdrop, self.lens = Backdrop(), Lens()
+        for digit in range(1, 10):          # 자주 쓰는 조각을 미리 잘라 둔다
+            shatter(str(digit), 66 + digit // 2, C.WHITE)
         self.best = load_best()
         self.running, self.screen, self.paused = True, "title", False
         self.held = set()                   # 지금 누르고 있는 키
+        self.title_scene()
+
+    def title_scene(self):
+        """시작 화면 뒤에서 주인공이 끝없이 달린다."""
+        self.world, self.player, self.screen_time = World(), PlayerArt(), 0.0
+        self.world.enemies, self.world.items = [], []
+        self.world.spawn_wait = self.world.next_operator = self.world.next_function = float("inf")
+        self.world.change_coef(-2)          # 총을 살짝 내려 든 자세
 
     def new_game(self):
-        self.world = World()
+        self.world, self.player = World(), PlayerArt()
         self.effects.clear()
         self.jump_time = self.hold_time = 0.0
         self.paused, self.is_new = False, False
+        self.screen_time = 0.0
         self.screen = "play"
 
     # ── 입력 ──
@@ -65,7 +80,8 @@ class App:
             self.held.add(event.key)
             if self.screen == "play":
                 self.play_key(event.key)
-            elif event.key == pygame.K_RETURN and (self.screen == "title" or self.result_time > 0.6):
+            elif event.key == pygame.K_RETURN and (
+                    self.screen == "title" or self.screen == "result" and self.screen_time > 0.6):
                 self.new_game()
 
     def play_key(self, key):
@@ -98,44 +114,79 @@ class App:
 
     # ── 매 프레임 ──
     def update(self, dt):
-        if self.screen == "result":
-            self.result_time += dt
-        if self.screen != "play" or self.paused:
+        if self.paused:
             return
+        self.screen_time += dt
+        if self.screen == "title":
+            self.world.update(dt, Controls(move=1))
+            self.world.take_events()
+            self.player.update(dt, self.world)
+        elif self.screen == "play":
+            self.update_play(dt)
+        else:                               # 쓰러진 뒤에는 조각만 느리게 움직인다
+            self.effects.update(dt, dt * 0.35 if self.screen == "dying" else dt)
+            if self.screen == "dying" and self.screen_time > C.DEATH_TIME:
+                self.screen, self.screen_time = "result", 0.0
+
+    def update_play(self, dt):
         self.hold_coef(dt)
         self.jump_time = max(0, self.jump_time - dt)
-        controls = Controls(move=(pygame.K_d in self.held) - (pygame.K_a in self.held),
-                            jump=self.jump_time > 0, fire=pygame.K_j in self.held)
-        if controls.jump and self.world.on_ground:
-            self.jump_time = 0
-        self.world.update(dt, controls)
-        self.effects.handle(self.world.take_events(), C.FUNCTION_COLORS[self.world.current])
-        self.effects.update(dt)
-        if self.world.lost:
+        game_dt = self.effects.game_time(dt)        # 순간 멈춤 중이면 0
+        if game_dt:
+            self.step_world(game_dt)
+        self.effects.update(dt, game_dt)
+        if self.world.lost and self.screen == "play":
             self.finish()
 
+    def step_world(self, dt):
+        world = self.world
+        controls = Controls(move=(pygame.K_d in self.held) - (pygame.K_a in self.held),
+                            jump=self.jump_time > 0, fire=pygame.K_j in self.held)
+        if controls.jump and world.on_ground:
+            self.jump_time = 0
+        steps = int(world.x / STRIDE * 2)
+        world.update(dt, controls)
+        events = world.take_events()
+        self.player.handle(events)
+        if self.player.update(dt, world):
+            events.append(("land", world.x, world.y, ""))
+        elif world.on_ground and int(world.x / STRIDE * 2) != steps:
+            events.append(("step", world.x, world.y, ""))
+        self.effects.handle(events, world.facing)
+
     def finish(self):
-        self.screen, self.result_time = "result", 0.0
+        self.screen, self.screen_time = "dying", 0.0
+        for x, y in self.player.scarf[::2] + [(self.world.x, self.world.y + h / 4) for h in range(7)]:
+            self.effects.spray(x, y, 7, C.WHITE, 9)
+        self.effects.shake = 22
         distance = int(self.world.distance)
         if distance > self.best:
             self.best, self.is_new = distance, True
             save_best(distance)
 
     def draw(self):
-        if self.screen == "title":
-            ui.draw_title(self.canvas, self.best)
-        else:
-            ui.draw_world(self.canvas, self.world, self.effects, self.backdrop)
-            if self.screen == "result":
-                ui.draw_result(self.canvas, self.world, self.best, self.is_new)
-            elif self.paused:
-                ui.draw_text(self.canvas, "잠깐 멈춤 (P)", (640, 330), 48, bold=True, anchor="center")
+        title = self.screen == "title"
+        ui.draw_world(self.canvas, self.world, self.effects, self.backdrop, self.player,
+                      level=5 if title else None, dead=self.screen in ("dying", "result"))
+        self.lens.darken(self.canvas)
+        if title:
+            ui.draw_title(self.canvas, self.screen_time, self.best)
+        elif self.screen == "play":
+            ui.draw_hud(self.canvas, self.world, self.effects)
+        elif self.screen == "result":
+            ui.draw_result(self.canvas, self.world, self.screen_time, self.best, self.is_new)
+        if self.paused:
+            ui.draw_pause(self.canvas)
+        self.effects.draw_invert(self.canvas)
+        self.lens.glow(self.canvas)
         w, h = self.window.get_size()
         scale = min(w / C.SCREEN_W, h / C.SCREEN_H)
         view = pygame.Rect(0, 0, max(1, int(C.SCREEN_W * scale)), max(1, int(C.SCREEN_H * scale)))
         view.center = (w // 2, h // 2)
-        self.window.fill(C.WHITE)
-        self.window.blit(pygame.transform.smoothscale(self.canvas, view.size), view)
+        self.window.fill(C.BLACK)
+        same = view.size == self.canvas.get_size()
+        self.window.blit(self.canvas if same else pygame.transform.smoothscale(self.canvas, view.size),
+                         view)
         pygame.display.flip()
 
     def run(self):

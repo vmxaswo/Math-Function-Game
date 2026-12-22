@@ -27,11 +27,9 @@ class Function:
         low = max(0, x - h)         # 총구 뒤쪽(x < 0)은 쓰지 않는다
         return (self.value(a, x + h) - self.value(a, low)) / (x + h - low)
 
-    def text(self, a):
-        return f"y = {self.left}{a:g}{self.right}"
-
-    def general(self):
-        return f"y = {self.left}a{self.right}"
+    def parts(self, a):
+        """식을 (앞, 계수, 뒤)로 나눈다. 계수만 다른 색으로 그리기 위해서다."""
+        return f"y = {self.left}", f"{a:g}".replace("-", "−"), self.right.replace("-", "−")
 
 
 FUNCTIONS = {f.key: f for f in (

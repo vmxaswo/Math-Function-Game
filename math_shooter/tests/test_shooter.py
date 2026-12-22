@@ -103,6 +103,22 @@ class GunTest(unittest.TestCase):
         self.assertEqual(w.power, {})
 
 
+class ArtTest(unittest.TestCase):
+    def test_knee_keeps_bone_lengths(self):
+        from art import bend
+        knee = bend((0, 1), (0.3, 0.4), 0.4, 0.42, 1)
+        self.assertAlmostEqual(math.dist((0, 1), knee), 0.4)
+        self.assertAlmostEqual(math.dist((0.3, 0.4), knee), 0.42)
+
+    def test_foot_does_not_slide(self):
+        """딛는 동안 발이 뒤로 밀리는 거리 = 몸이 나아간 거리"""
+        from characters import foot_path
+        stride = 2.0
+        near, _ = foot_path(0.1, stride / 4, 1)
+        far, _ = foot_path(0.3, stride / 4, 1)
+        self.assertAlmostEqual(near - far, 0.2 * stride)
+
+
 class WorldTest(unittest.TestCase):
     def test_starts_with_single_one(self):
         w = World(random.Random(1))

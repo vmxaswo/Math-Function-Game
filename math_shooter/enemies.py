@@ -3,11 +3,13 @@ import math
 
 import config as C
 
+SYMBOLS = {"wave": "∫", "root": "√", "sum": "Σ"}
+
 
 class Enemy:
     def __init__(self, kind, value, x, y, direction):
         data = C.ENEMIES[kind]
-        self.kind, self.value = kind, value
+        self.kind, self.value, self.last_value = kind, value, value
         self.x, self.y = x, y
         self.direction = direction          # -1이면 왼쪽으로 간다
         self.speed, self.radius = data["speed"], data["radius"]
@@ -15,12 +17,19 @@ class Enemy:
         self.base_y = y
         self.flash = 0.0                    # 맞았을 때 번쩍이는 시간
 
+    def glyph(self):
+        """몸이 되는 글자"""
+        return str(self.last_value) if self.kind == "number" else SYMBOLS[self.kind]
+
     @property
     def alive(self):
         return self.value > 0
 
     def hurt(self, amount):
+        self.last_value = self.value        # 터질 때 보여줄 숫자
         self.value = max(0, self.value - amount)
+        if self.alive:
+            self.last_value = self.value
         self.flash = 0.12
 
     def update(self, dt, player_x):

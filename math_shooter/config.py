@@ -8,20 +8,20 @@ GROUND_Y = 620                  # 땅(y = 0)이 그려지는 화면 높이
 VIEW_W = SCREEN_W / UNIT        # 화면에 보이는 가로 칸 수
 VIEW_TOP = GROUND_Y / UNIT      # 화면 위 끝의 높이
 CAMERA_LEAD = 9                 # 주인공은 화면 왼쪽에서 이만큼 떨어져 있다
-FONT_NAMES = ["malgungothic", "applesdgothicneo", "applegothic", "nanumgothic",
-              "nanumbarungothic", "notosanscjkkr", "notosanskr"]
 
-# ── 색 ────────────────────────────────
-WHITE = (255, 255, 255)
-BLACK = (24, 24, 30)
-GRAY = (130, 134, 142)
-LIGHT = (232, 234, 239)
-SCARF = (37, 99, 235)
-DANGER = (225, 29, 72)
-DIGIT = (217, 119, 6)
-FUNCTION_COLORS = {"constant": (71, 85, 105), "linear": (37, 99, 235), "quadratic": (5, 150, 105),
-                   "cubic": (147, 51, 234), "quartic": (217, 70, 40), "sine": (13, 148, 136),
-                   "exponential": (219, 39, 119), "logarithm": (161, 98, 7)}
+# ── 색: 검정, 흰색, 노랑 하나만 쓴다. 노랑은 '내 것'(총알, 조준, 아이템)이다 ──
+BLACK = (3, 3, 4)
+WHITE = (245, 245, 240)
+ACCENT = (255, 206, 0)
+ACCENT_DIM = (112, 91, 6)
+GRAY = (138, 138, 140)
+DARK = (52, 52, 56)
+
+# ── 연출 ───────────────────────────────
+BLOOM = 115                     # 빛 번짐 세기 (0이면 끔, 느린 컴퓨터는 0으로)
+GRAIN = True                    # 필름 입자
+STOP_HIT, STOP_KILL, STOP_STRONG, STOP_HURT = 0.0, 0.035, 0.08, 0.16   # 순간 멈춤(초)
+DEATH_TIME = 1.6                # 쓰러진 뒤 결과 화면까지
 
 # ── 주인공 ──────────────────────────────
 PLAYER_HP = 5
