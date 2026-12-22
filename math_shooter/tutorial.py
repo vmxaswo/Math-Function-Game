@@ -39,7 +39,7 @@ STEPS = (
          platforms=((6, 10, 6.3),), targets=((3, 8, 6.3),), owned=("constant", "linear")),
     Step("W S", "방패 넘기기", "발판에 올라가 일차함수의 a를 −3쯤으로 내려요. 기울기가 −0.5 이하로 내려꽂히면 깨져요.",
          platforms=((-3.6, -1.4, 2.4),), targets=((6, 4.15, 0, True),), owned=("constant", "linear")),
-    Step("K", "숫자 조합", "K를 여러 번 눌러 3×4 = 12를 만들고 쏴요. 만든 수가 클수록 한 발이 세져요.",
+    Step("K", "숫자 조합", "K를 눌러 3×4 = 12를 만들고 쏴요. 만든 수가 클수록 한 발이 세지고, 센 것부터 나와요.",
          targets=((36, 6),), digits=(3, 4)),
     Step("J", "총 든 적", "하얀 고리는 적의 총알이에요. 뛰어서 피하거나 쏴서 없애요.",
          targets=((9, 9, 0, False, True),), owned=("constant", "linear")),

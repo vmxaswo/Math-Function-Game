@@ -110,9 +110,27 @@ class GunTest(unittest.TestCase):
 
     def test_mix_two_digits(self):
         self.assertEqual([(t, v) for t, v, _ in mixes([8, 4, 9])],
-                         [("8", 8), ("8+4", 12), ("8−4", 4), ("8×4", 32), ("8÷4", 2)])
-        self.assertEqual([t for t, _, _ in mixes([3, 3])], ["3", "3+3", "3×3", "3÷3"])    # 0은 뺀다
-        self.assertEqual([t for t, _, _ in mixes([3, 4])], ["3", "3+4", "3−4", "3×4"])    # 안 나누어떨어짐
+                         [("8×4", 32), ("8+4", 12), ("8", 8), ("8−4", 4), ("8÷4", 2)])
+        self.assertEqual([t for t, _, _ in mixes([3, 3])], ["3×3", "3+3", "3", "3÷3"])    # 0은 뺀다
+        self.assertEqual([t for t, _, _ in mixes([3, 4])], ["3×4", "3+4", "3", "3−4"])    # 안 나누어떨어짐
+        self.assertEqual([t for t, _, _ in mixes([1, 1])], ["1+1", "1"])                  # 같은 세기는 한 번만
+        self.assertEqual([t for t, _, _ in mixes([7])], ["7"])
+
+    def test_first_press_is_strongest(self):
+        for a in range(1, 10):
+            for b in range(1, 10):
+                w = empty_world()
+                w.digits = [a, b]
+                w.next_mix()
+                self.assertEqual(w.loaded[1], max(a * b, a + b))
+
+    def test_picking_up_digit_keeps_loaded_choice(self):
+        """7을 끼워 둔 채 새 숫자를 주워도 고른 것이 몰래 바뀌지 않는다."""
+        w = empty_world()
+        w.digits = [7]
+        w.next_mix()
+        w._take(Item("digit", "5", 0, 0))
+        self.assertEqual(w.loaded[0], "7")
 
     def test_mixed_shot_only_changes_power(self):
         w = empty_world()

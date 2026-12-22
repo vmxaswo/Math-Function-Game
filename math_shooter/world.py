@@ -15,7 +15,8 @@ from functions import FUNCTIONS, ORDER, advance, snap
 def mixes(digits):
     """앞의 두 숫자로 만들 수 있는 [(식, 값, 쓰는 숫자 개수)].
 
-    나눗셈은 나누어떨어질 때만 된다. 값이 0이거나 이미 나온 값이면 뺀다.
+    센 것(절댓값이 큰 것)부터 나온다. 나눗셈은 나누어떨어질 때만 된다.
+    값이 0이거나 세기가 같은 것이 이미 있으면 뺀다.
     """
     if not digits:
         return []
@@ -28,9 +29,9 @@ def mixes(digits):
             found.append((f"{a}÷{b}", a // b, 2))
     result = []
     for mix in found:
-        if mix[1] != 0 and mix[1] not in [value for _, value, _ in result]:
+        if mix[1] != 0 and abs(mix[1]) not in [abs(value) for _, value, _ in result]:
             result.append(mix)
-    return result
+    return sorted(result, key=lambda mix: -abs(mix[1]))
 
 
 OPERATORS = {"+": "피해 증가", "-": "연사 속도 증가", "×": "총알 3개", "÷": "맞으면 갈라짐"}
@@ -165,7 +166,7 @@ class World:
         return mixes(self.digits)[self.mix - 1] if self.mix else None
 
     def next_mix(self):
-        """K: 3 → 3+4 → 3−4 → 3×4 → … → 빼기 순서로 바꾼다."""
+        """K: 3×4 → 3+4 → 3 → 3−4 → 빼기처럼 센 것부터 차례로 바꾼다."""
         self.mix = (self.mix + 1) % (len(mixes(self.digits)) + 1)
         return self.loaded
 
@@ -419,7 +420,10 @@ class World:
         if item.kind == "digit":
             if len(self.digits) >= C.MAX_DIGITS:
                 return False
+            chosen = self.loaded
             self.digits.append(int(item.label))
+            if chosen:                          # 새 숫자로 순서가 밀려도 고른 것은 그대로
+                self.mix = mixes(self.digits).index(chosen) + 1
             text = f"숫자 {item.label}"
         elif item.kind == "operator":
             self.power[item.label] = C.OPERATOR_TIME
