@@ -11,10 +11,10 @@ from enemies import Enemy
 from world import World
 
 
-def target(value, x, height=0.0, shield=False, gun=False):
+def target(value, x, height=0.0, gun=False):
     """제자리에 서 있는 숫자 표적"""
     enemy = Enemy("number", value, x, height + C.ENEMIES["number"]["radius"], -1)
-    enemy.speed, enemy.shield, enemy.gun = 0.0, shield, gun
+    enemy.speed, enemy.gun = 0.0, gun
     return enemy
 
 
@@ -37,12 +37,10 @@ STEPS = (
          platforms=((3.5, 7.5, 2.5),), targets=((3, 5.5, 2.5),)),
     Step("1 2", "함수 바꾸기", "너무 높아서 상수함수로는 안 닿아요. 2번 일차함수를 고르고 a를 올려요.",
          platforms=((6, 10, 6.3),), targets=((3, 8, 6.3),), owned=("constant", "linear")),
-    Step("W S", "방패 넘기기", "발판에 올라가 일차함수의 a를 −3쯤으로 내려요. 기울기가 −0.5 이하로 내려꽂히면 깨져요.",
-         platforms=((-3.6, -1.4, 2.4),), targets=((6, 4.15, 0, True),), owned=("constant", "linear")),
     Step("K", "숫자 조합", "K를 눌러 3×4 = 12를 만들고 쏴요. 만든 수가 클수록 한 발이 세지고, 센 것부터 나와요.",
          targets=((36, 6),), digits=(3, 4)),
     Step("J", "총 든 적", "하얀 고리는 적의 총알이에요. 뛰어서 피하거나 쏴서 없애요.",
-         targets=((9, 9, 0, False, True),), owned=("constant", "linear")),
+         targets=((9, 9, 0, True),), owned=("constant", "linear")),
 )
 
 

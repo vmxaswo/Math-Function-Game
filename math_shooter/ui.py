@@ -31,8 +31,6 @@ def draw_world(surface, world, effects, backdrop, player, level=None, dead=False
         draw_item(surface, item, view, world.time)
     for enemy in world.enemies:
         draw_enemy(surface, enemy, view, world)
-    if level is None and not dead and not world.shields_broken:
-        draw_shield_help(surface, world, view)
     for bullet in world.bullets:
         draw_bullet(surface, bullet, view)
     for shot in world.enemy_shots:              # 적의 총알은 꼬리 없는 고리
@@ -66,16 +64,6 @@ def draw_platforms(surface, world, view):
         for i in range(int((x2 - x1) / 13)):
             x = x1 + 13 * i + 13
             pygame.draw.aaline(surface, C.WHITE, (x, y + 4), (x - 11, y + 15))
-
-
-def draw_shield_help(surface, world, view):
-    """처음으로 방패를 깰 때까지 가장 가까운 방패 적 위에 방법을 적어 준다."""
-    shields = [e for e in world.enemies if e.shield and world.camera < e.x < world.camera + C.VIEW_W]
-    if shields:
-        enemy = min(shields, key=lambda e: abs(e.x - world.x))
-        x, y = view(enemy.x, enemy.y + enemy.radius + 1.9)
-        image = outlined("기울기 −0.5 이하로 내리꽂기", "body", 20)
-        surface.blit(image, image.get_rect(center=(max(130, min(C.SCREEN_W - 130, x)), y)))
 
 
 def draw_bullet(surface, bullet, view):

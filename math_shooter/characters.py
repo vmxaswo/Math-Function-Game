@@ -10,43 +10,107 @@ from enemies import SYMBOLS
 
 U = C.UNIT
 STRIDE = 2.7            # 두 걸음에 나아가는 거리(칸)
+STANCE = 0.36           # 한 주기 중 발이 땅을 딛는 비율. 0.5보다 작아서 두 발이 다 뜨는 순간이 있다
+TURN_TIME = 0.12        # 돌아서는 데 걸리는 시간(초)
+IDLE_TAP = 3.0          # 이만큼 가만히 서 있으면 발끝을 까딱인다
 
 
-def foot_path(phase, reach, lift):
-    """한 발의 위치 (앞뒤, 높이). 땅을 딛는 동안은 몸이 나아간 만큼 뒤로 밀려 미끄러지지 않는다."""
+def foot_path(phase):
+    """달릴 때 한 발의 (앞뒤, 높이, 발끝 각도).
+
+    딛는 동안은 몸이 나아간 만큼 뒤로 밀려 미끄러지지 않는다.
+    """
     phase %= 1
-    if phase < 0.5:                             # 딛기
-        return reach * (1 - 4 * phase), 0.0
-    t = (phase - 0.5) * 2                       # 들어서 앞으로
-    return reach * (-1 + 2 * t), lift * math.sin(math.pi * t)
+    reach = STRIDE * STANCE / 2
+    if phase < STANCE:                          # 딛기
+        return reach - STRIDE * phase, 0.0, 0.0
+    t = (phase - STANCE) / (1 - STANCE)         # 뒤로 차올렸다가 앞으로 뻗기
+    x = -reach * math.cos(math.pi * t) - 0.16 * math.sin(math.pi * t) * (1 - t)
+    return x, 0.62 * math.sin(math.pi * t ** 0.75), -1.2 * (1 - t) + 0.35 * t
+
+
+def mix(a, b, t):
+    """a에서 b로 t만큼 옮겨 간 값들"""
+    return tuple(p + (q - p) * t for p, q in zip(a, b))
+
+
+def curve(a, b, c, count=6):
+    """a에서 c까지, b 쪽으로 휜 이차 곡선 위의 점들"""
+    return [mix(mix(a, b, i / count), mix(b, c, i / count), i / count) for i in range(count + 1)]
+
+
+class Spring:
+    """용수철: 목표에서 벗어난 만큼 당겨지고, 속도만큼 느려진다. 그래서 살짝 지나쳤다가 돌아온다."""
+
+    def __init__(self, stiffness, damping):
+        self.stiffness, self.damping = stiffness, damping
+        self.value = self.speed = 0.0
+
+    def update(self, dt, target=0.0):
+        self.speed += (self.stiffness * (target - self.value) - self.damping * self.speed) * dt
+        self.value += self.speed * dt
+
+
+# 공중 자세: (앞발 x, 높이, 발끝 각도), (뒷발 x, 높이, 발끝 각도)
+RISE = ((0.30, 0.44, -0.3), (-0.34, 0.02, -1.1))    # 솟을 때: 앞무릎을 들고 뒷다리는 땅을 찬 채로
+TOP = ((0.34, 0.38, 0.0), (-0.20, 0.40, -0.9))      # 꼭대기: 두 다리를 접는다
+FALL = ((0.26, 0.04, 0.3), (-0.16, 0.12, -0.2))     # 내려올 때: 발을 뻗어 땅을 찾는다
 
 
 class PlayerArt:
-    """막대 인간의 자세. 물리와 상관없는 흔들림은 모두 여기서 계산한다."""
+    """막대 인간의 자세. 물리와 상관없는 흔들림은 모두 여기서 계산한다.
+
+    그림만 바꾼다. 부딪치는 범위와 총알이 나가는 자리는 world가 정한 그대로다.
+    """
 
     def __init__(self):
-        self.lean = self.recoil = self.squash = self.aim = 0.0
+        self.aim = self.recoil = self.flinch = 0.0
+        self.run = self.air = 0.0           # 달리기·공중 자세가 섞인 정도 (0~1)
+        self.turn = 1.0                     # 1이면 오른쪽, -1이면 왼쪽. 돌아서는 동안 그 사이를 지난다
+        self.lean = Spring(240, 15)         # 몸통 기울기 (앞이 +)
+        self.crouch = Spring(300, 17)       # 몸을 낮춘 정도 (늘어나면 -)
+        self.head = Spring(180, 12)         # 머리는 몸통보다 늦게 따라온다
         self.was_ground, self.fall = True, 0.0
         self.scarf = None
-        self.time = 0.0
+        self.time = self.idle = 0.0
+        self.snap = True                    # 다음 update에서 곧바로 보는 쪽을 향한다
 
     def handle(self, events):
         for kind, *_ in events:
             if kind in ("fire", "strong"):
-                self.recoil = 1.6 if kind == "strong" else 1.0
+                big = kind == "strong"
+                self.recoil = 1.8 if big else 1.0
+                self.lean.speed -= 5.5 if big else 1.0
+                self.crouch.speed += 3.5 if big else 0.4
+                self.snap, self.idle = True, 0.0        # 총알과 총구가 어긋나지 않게 바로 돌아선다
             elif kind == "jump":
-                self.squash = -0.22             # 위로 길쭉하게
+                self.crouch.speed -= 5.5                # 위로 길쭉하게
+            elif kind == "hurt":
+                self.flinch = 1.0
+                self.lean.speed -= 6.0
+                self.crouch.speed += 3.0
 
     def update(self, dt, world):
         self.time += dt
         ease = min(1, 14 * dt)
-        self.lean += ((0.17 if world.moving else 0.0) - self.lean) * ease
+        running = world.moving and world.on_ground
+        self.run += (running - self.run) * ease
+        self.air += ((not world.on_ground) - self.air) * min(1, 22 * dt)
+        self.idle = 0.0 if world.moving or not world.on_ground else self.idle + dt
         self.recoil *= math.exp(-13 * dt)
-        self.squash *= math.exp(-9 * dt)
+        self.flinch *= math.exp(-7 * dt)
         landed = world.on_ground and not self.was_ground
         if landed:
-            self.squash = min(0.3, -self.fall / 60)
+            self.crouch.speed += min(9.5, -self.fall * 0.62)
         self.was_ground, self.fall = world.on_ground, world.vy
+        way = 2 * dt / TURN_TIME
+        self.turn += max(-way, min(way, world.facing - self.turn))
+        if self.snap:
+            self.turn, self.snap = float(world.facing), False
+        self.lean.update(dt, 0.20 if running else 0.13 if world.moving else 0.0)
+        self.crouch.update(dt)
+        self.crouch.value = max(-0.25, min(0.34, self.crouch.value))
+        self.head.update(dt, self.lean.value)
         # 총구는 그래프가 출발하는 방향(원점에서의 기울기)을 가리킨다.
         function, a = world.aim()
         target = max(-0.42, min(0.42, math.atan(function.slope(a, 0.05))))
@@ -54,9 +118,52 @@ class PlayerArt:
         self.move_scarf(dt, world)
         return landed
 
+    # ── 자세 (몸 기준 칸 좌표, 앞이 +x) ──
+    def phase(self, world):
+        return world.x * world.facing / STRIDE
+
+    def body(self, world):
+        """(엉덩이, 허리, 목, 머리)의 위치"""
+        # 발을 딛는 가운데서 가장 낮고, 두 발이 뜬 가운데서 가장 높다. 한 주기에 두 번이라 4π이다.
+        bounce = -0.055 * self.run * math.cos(4 * math.pi * (self.phase(world) - STANCE / 2))
+        still = (1 - self.run) * (1 - self.air)
+        breath = 0.016 * still * math.sin(self.time * 2.4)
+        low, lean = 1 - self.crouch.value, self.lean.value
+        hip = (-0.45 * self.crouch.value + 0.025 * still * math.sin(self.time * 1.2),
+               0.72 * low + bounce)
+        neck = (0.02 + lean * 0.9 - 0.10 * self.flinch, hip[1] + 0.50 * (0.4 + 0.6 * low) + breath)
+        # 허리는 기울기가 바뀔 때 반대쪽으로 휜다.
+        waist = ((hip[0] + neck[0]) / 2 - 0.05 - 0.020 * self.lean.speed + 0.10 * self.flinch,
+                 (hip[1] + neck[1]) / 2)
+        head = (neck[0] + 0.05 + 0.5 * (self.head.value - lean) - 0.12 * self.flinch,
+                neck[1] + 0.29 - 0.10 * abs(self.head.value - lean))
+        return hip, waist, neck, head
+
+    def foot(self, world, back):
+        """한 발의 (앞뒤, 높이, 발끝 각도). 서기·달리기·공중 자세를 섞는다."""
+        stand = (-0.19, 0.0, 0.0) if back else (0.17, 0.0, 0.0)
+        if not back and self.idle > IDLE_TAP and self.idle % 2.4 < 1.2:
+            stand = (0.17, 0.0, 0.45 * abs(math.sin(self.idle * 2 * math.pi / 0.6)))
+        ground = mix(stand, foot_path(self.phase(world) + 0.5 * back), self.run)
+        up = max(-1, min(1, world.vy / C.JUMP_SPEED))
+        air = mix(TOP[back], RISE[back], up) if up > 0 else mix(TOP[back], FALL[back], min(1, -1.8 * up))
+        return mix(ground, air, self.air)
+
+    def width(self):
+        """돌아서는 동안 몸이 좁아 보이는 비율. 부호는 보는 쪽이다."""
+        return math.copysign(max(0.3, abs(self.turn)), self.turn)
+
+    def gun(self):
+        """총구의 (x, y)와 총이 향하는 각. 돌아설 때는 총을 머리 위로 넘긴다."""
+        swing = (1 - self.turn) / 2                     # 오른쪽 0 → 왼쪽 1
+        swing = swing * swing * (3 - 2 * swing)
+        angle = self.aim + (math.pi - 2 * self.aim) * swing
+        x = C.MUZZLE_X * math.cos(math.pi * swing)
+        return (x, C.MUZZLE_Y + 1.95 * math.sin(math.pi * swing)), angle
+
     def neck(self, world):
-        height = 1.22 * (1 - self.squash) + 0.02 * math.sin(self.time * 2.4)
-        return (world.x + world.facing * (0.02 + self.lean * 0.6), world.y + height)
+        x, y = self.body(world)[2]
+        return world.x + self.width() * x, world.y + y
 
     def move_scarf(self, dt, world):
         """목도리는 점들이 앞 점에 끌려가는 사슬이다."""
@@ -72,56 +179,47 @@ class PlayerArt:
             gap = math.hypot(dx, dy) or 1
             point[0], point[1] = front[0] + dx / gap * 0.13, front[1] + dy / gap * 0.13
 
+    # ── 그리기 ──
     def draw(self, surface, world, view):
-        if world.safe and int(world.safe * 16) % 2:
-            return
-        face = world.facing
-        pen = Pen((190, 170), (95, 130))
-        foot = view(world.x, world.y)
+        if world.safe and self.flinch < 0.3 and int(world.safe * 16) % 2:
+            return                              # 맞은 자세를 보여준 다음에 깜빡인다
+        pen = Pen((210, 190), (105, 145))
+        wide = self.width()
 
-        def px(x, y):                           # 몸 기준 칸 좌표 → 그림 좌표
-            return face * x * U, -y * U
+        def px(p):                              # 몸 기준 칸 좌표 → 그림 좌표
+            return wide * p[0] * U, -p[1] * U
 
-        low = 1 - self.squash
-        hip = (0.0, 0.70 * low)
-        neck = (0.02 + self.lean * 0.6, 1.2 * low)
-        breath = 0.0 if world.moving else 0.015 * math.sin(self.time * 2.4)
-        self.draw_leg(pen, px, world, hip, 0.5)
+        hip, waist, neck, head = self.body(world)
         if self.scarf is None:                  # 막 시작해서 아직 한 번도 움직이지 않았다
             self.move_scarf(0, world)
-        scarf = [((x - world.x) * U, -(y - world.y) * U) for x, y in self.scarf]
-        pen.line(scarf, 9, C.WHITE, 3)
-        pen.line([px(*hip), px(neck[0], neck[1] + breath)], 8, C.WHITE)
-        self.draw_leg(pen, px, world, hip, 0.0)
-        pen.dot(px(neck[0] + 0.05, neck[1] + 0.29 + breath), 11.5, C.WHITE)
-        pen.line([px(neck[0] - 0.07, neck[1] + 0.03), px(neck[0] + 0.09, neck[1] + 0.03)], 5, C.BLACK)
-        self.draw_arms(pen, px, neck)
-        pen.stamp(surface, foot)
-        angle = self.aim if face > 0 else math.pi - self.aim
-        draw_function_gun(surface, view(world.x + face * C.MUZZLE_X, world.y + C.MUZZLE_Y),
-                          angle, 31, 8 * self.recoil)
+        self.draw_leg(pen, px, hip, self.foot(world, 1))
+        pen.line([((x - world.x) * U, -(y - world.y) * U) for x, y in self.scarf], 9, C.WHITE, 3)
+        pen.line([px(p) for p in curve(hip, waist, neck)], 8, C.WHITE)
+        self.draw_leg(pen, px, hip, self.foot(world, 0))
+        pen.dot(px(head), 11.5, C.WHITE)
+        pen.line([px((neck[0] - 0.07, neck[1] + 0.03)), px((neck[0] + 0.09, neck[1] + 0.03))], 5, C.BLACK)
+        muzzle, angle = self.gun()
+        self.draw_arms(pen, (wide * neck[0], neck[1] - 0.08), muzzle, angle)
+        pen.stamp(surface, view(world.x, world.y))
+        rise = 0.10 * self.recoil * (1 if self.turn > 0 else -1)        # 반동으로 총구가 들린다
+        draw_function_gun(surface, view(world.x + muzzle[0], world.y + muzzle[1]),
+                          angle + rise, 31, 8 * self.recoil)
 
-    def draw_leg(self, pen, px, world, hip, offset):
-        if not world.on_ground:                 # 공중: 올라갈 때는 접고 내려올 때는 편다
-            up = max(-1, min(1, world.vy / C.JUMP_SPEED))
-            step = (0.32, 0.30 + 0.12 * up) if offset else (-0.30, 0.02 + 0.22 * max(0, up))
-        elif world.moving:
-            step = foot_path(world.x * world.facing / STRIDE + offset, STRIDE / 4, 0.42)
-        else:
-            step = (0.17, 0.0) if offset else (-0.17, 0.0)
-        knee = bend(hip, step, 0.40, 0.42, 1)
-        pen.line([px(*hip), px(*knee), px(*step)], 7, C.WHITE)
-        pen.line([px(*step), px(step[0] + 0.12, step[1])], 6, C.WHITE)
+    def draw_leg(self, pen, px, hip, foot):
+        x, y, tilt = foot
+        knee = bend(hip, (x, y), 0.42, 0.43, 1)
+        pen.line([px(hip), px(knee), px((x, y))], 7, C.WHITE)
+        pen.line([px((x, y)), px((x + 0.13 * math.cos(tilt), max(0, y + 0.13 * math.sin(tilt))))], 6, C.WHITE)
 
-    def draw_arms(self, pen, px, neck):
+    def draw_arms(self, pen, shoulder, muzzle, angle):
         """두 손으로 총의 뒤쪽을 받친다."""
-        cos, sin = math.cos(self.aim), math.sin(self.aim)
-        shoulder = (neck[0], neck[1] - 0.08)
+        side = 1 if self.turn > 0 else -1
+        cos, sin = math.cos(angle), math.sin(angle)
         for back in (1.02, 1.32):
             back += 0.16 * self.recoil
-            grip = (C.MUZZLE_X - back * cos + 0.2 * sin, C.MUZZLE_Y - back * sin - 0.2 * cos)
-            elbow = bend(shoulder, grip, 0.42, 0.42, -1)
-            pen.line([px(*shoulder), px(*elbow), px(*grip)], 6, C.WHITE)
+            grip = (muzzle[0] - back * cos + 0.2 * side * sin, muzzle[1] - back * sin - 0.2 * side * cos)
+            elbow = bend(shoulder, grip, 0.42, 0.42, -side)
+            pen.line([(x * U, -y * U) for x, y in (shoulder, elbow, grip)], 6, C.WHITE)
 
 
 def draw_function_gun(surface, muzzle, angle, size, kick=0.0):
@@ -187,8 +285,6 @@ def expression(kind, value, flash):
 def draw_enemy(surface, enemy, view, world):
     {"number": draw_number, "wave": draw_wave, "root": draw_root,
      "sum": draw_sum}[enemy.kind](surface, enemy, view)
-    if enemy.shield:
-        draw_shield(surface, enemy, view)
     if enemy.gun:
         draw_enemy_gun(surface, enemy, view, world)
 
@@ -201,18 +297,6 @@ def draw_enemy_gun(surface, enemy, view, world):
     if enemy.reload < C.GUN_WARN:
         left = enemy.reload / C.GUN_WARN
         pygame.draw.circle(surface, C.WHITE, muzzle, 8 + 22 * left, 3)
-
-
-def draw_shield(surface, enemy, view):
-    """몸 앞을 가리는 여는 괄호 모양의 방패. 위쪽이 비어 있어 가파르게 내려오는 총알에 약하다."""
-    big = enemy.radius / 0.55
-    front = enemy.x + enemy.direction * (enemy.radius + (0.42 if enemy.value > 9 and enemy.kind == "number" else 0.2))
-    bob = 0.04 * math.sin(enemy.x * 5)
-    points = [(enemy.direction * (0.12 - 0.30 * (i / 8) ** 2) * big * U, -(0.86 + 0.76 * i / 8) * big * U)
-              for i in range(-8, 9)]
-    pen = Pen((60, 170), (30, 160))
-    pen.line(points, 9, C.WHITE)
-    pen.stamp(surface, view(front, bob))
 
 
 def hit_squash(enemy):

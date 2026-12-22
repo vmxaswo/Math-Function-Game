@@ -79,14 +79,9 @@ ENEMIES = {
     "sum":    {"from": 170, "speed": 1.0, "radius": 0.90, "scale": 4.0, "weight": 1},
 }
 SPEED_SPREAD = 0.2              # 적마다 빠르기를 ±20% 다르게 해 한곳에 겹치지 않게 한다
-# 방패는 앞에서 오는 총알을 막는다. 그래프가 이 기울기 이하로 내려올 때만 넘어간다.
-SHIELD_SLOPE = -0.5
-SHIELD_SPEED = 0.7              # 방패를 들면 느려진다
-SHIELD_CHANCE = 0.3             # 땅의 적이 방패를 들고 나올 확률
-SHIELD_FUNCTIONS = 3            # 함수가 이만큼 모이면(이차함수부터) 나온다
 # 총을 든 숫자는 나를 조준해 직선으로 쏜다. 쏘기 직전에 총구에 고리가 모인다.
 GUN_FROM = 60.0                 # 이 거리부터 나온다
-GUN_CHANCE = 0.5                # 방패가 없는 숫자가 총을 들 확률
+GUN_CHANCE = 0.5                # 숫자가 총을 들 확률
 GUN_FIRST = 0.9                 # 화면에 나타나 첫 발을 쏘기까지(초)
 GUN_EVERY = 2.2                 # 그 뒤로 쏘는 간격(초)
 GUN_WARN = 0.6                  # 쏘기 전에 알려 주는 시간

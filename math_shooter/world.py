@@ -123,7 +123,6 @@ class World:
         self.power = {}             # 연산 기호 → 남은 시간
         self.fire_wait = 0.0
         self.shots = []             # 최근에 쏜 (시각, 함수)
-        self.shields_broken = 0     # 0이면 아직 방패를 깨는 법을 모르는 것으로 보고 도움말을 띄운다
         self.bullets, self.items, self.events = [], [], []
         self.enemy_shots = []
         self.wall = math.inf        # 이보다 오른쪽으로 못 간다 (튜토리얼에서 쓴다)
@@ -299,14 +298,6 @@ class World:
             if (enemy.alive and enemy not in bullet.ignore
                     and self.camera - 1 < enemy.x < self.camera + C.VIEW_W + 0.5
                     and math.dist((x, y), (enemy.x, enemy.y)) <= enemy.radius + bullet.radius):
-                if enemy.blocks(bullet.direction, bullet.function.slope(bullet.a, bullet.t)):
-                    self._event("block", x, y)
-                    bullet.alive = False
-                    return
-                if enemy.shield:                # 한 번 넘겨 맞히면 방패가 깨진다
-                    enemy.shield = False
-                    self.shields_broken += 1
-                    self._event("break", enemy.x, enemy.y)
                 enemy.hurt(bullet.damage)
                 self._event("hit", x, y, f"-{bullet.damage}")
                 bullet.alive = False
@@ -395,8 +386,7 @@ class World:
         self.spawn_wait = self.spawn_gap() * self.rng.uniform(0.7, 1.3)
         behind = self.distance >= C.BEHIND_FROM and self.rng.random() < C.BEHIND_CHANCE
         x = self.camera - 1.5 if behind else self.camera + C.VIEW_W + 1.5
-        self.enemies.append(make_enemy(self.rng, self.distance, x, 1 if behind else -1,
-                                       len(self.owned) >= C.SHIELD_FUNCTIONS))
+        self.enemies.append(make_enemy(self.rng, self.distance, x, 1 if behind else -1))
 
     # ── 아이템 ──
     def _pick_items(self, dt):

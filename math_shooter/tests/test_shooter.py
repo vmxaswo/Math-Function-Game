@@ -212,33 +212,6 @@ class HeatTest(unittest.TestCase):
         self.assertEqual(w.coefs["linear"], 1.1)
 
 
-class ShieldTest(unittest.TestCase):
-    def shot_at_shield(self, a, height, enemy_x):
-        w = empty_world()
-        w.platforms = [(-2, 2, height)] if height else []
-        w.y, w.current, w.coefs["linear"] = height, "linear", a
-        enemy = Enemy("number", 9, enemy_x, 0.55, -1)
-        enemy.shield, enemy.speed = True, 0
-        w.enemies = [enemy]
-        w.fire()
-        run(w, 0.8)
-        return enemy
-
-    def test_flat_shot_is_blocked(self):
-        enemy = self.shot_at_shield(-1.0, 0, 3)
-        self.assertEqual((enemy.shield, enemy.value), (True, 9))
-
-    def test_steep_shot_breaks_shield(self):
-        enemy = self.shot_at_shield(-3.0, 3, 7)
-        self.assertEqual((enemy.shield, enemy.value), (False, 9 - C.DAMAGE))
-
-    def test_shot_from_behind_is_not_blocked(self):
-        enemy = Enemy("number", 9, 3, 0.55, -1)
-        enemy.shield = True
-        self.assertTrue(enemy.blocks(1, 0))
-        self.assertFalse(enemy.blocks(-1, 0))
-
-
 class EnemyGunTest(unittest.TestCase):
     def armed(self, x=8):
         w = empty_world()
@@ -277,19 +250,6 @@ class TutorialTest(unittest.TestCase):
         w = World(random.Random(1))
         PlayerArt().draw(pygame.Surface((C.SCREEN_W, C.SCREEN_H)), w, View(w.camera))
 
-    def test_shield_hint_works_anywhere_on_platform(self):
-        from tutorial import STEPS, target
-        step = next(s for s in STEPS if "방패" in s.text)
-        left, right, height = step.platforms[0]
-        for i in range(11):
-            w = empty_world()
-            w.x, w.y = left - 0.2 + (right - left + 0.4) * i / 10, height   # 발판 끝 0.2칸까지 설 수 있다
-            w.platforms, w.enemies = list(step.platforms), [target(*step.targets[0])]
-            w.camera, w.current, w.coefs["linear"] = -9, "linear", -3.0
-            w.fire()
-            run(w, 0.6)
-            self.assertFalse(w.enemies[0].shield, w.x)
-
     def test_can_be_finished_by_following_hints(self):
         from tutorial import STEPS, Tutorial
         t = Tutorial()
@@ -298,17 +258,17 @@ class TutorialTest(unittest.TestCase):
             seen.add(t.index)
             on_top = w.y > 1
             c = Controls(fire=t.index >= 2 and t.wait <= 0)
-            if t.index in (0, 1, 5) and not on_top:
+            if t.index in (0, 1) and not on_top:
                 c.move = 1 if w.x < -2 else 0
                 c.jump = t.index != 0 and w.x > -5
-            w.current = "linear" if t.index in (4, 5) else "constant"
-            goal = {3: 2.0, 4: 4.0, 5: -3.0}.get(t.index)
+            w.current = "linear" if t.index == 4 else "constant"
+            goal = {3: 2.0, 4: 4.0}.get(t.index)
             if t.index == 4:                    # 표적까지의 기울기에서 a를 구한다
                 goal = 5 * (6.85 - w.muzzle()[1]) / (8 - w.muzzle()[0])
             w.coefs[w.current] = snap(goal or 0) if goal else w.coefs[w.current]
             if goal is None and w.current == "constant":
                 w.coefs["constant"] = 0.0
-            if t.index == 6:
+            if t.index == 5:
                 while w.digits and (not w.loaded or w.loaded[1] != 12):
                     w.next_mix()
             w.update(DT, c)
@@ -328,11 +288,44 @@ class ArtTest(unittest.TestCase):
 
     def test_foot_does_not_slide(self):
         """딛는 동안 발이 뒤로 밀리는 거리 = 몸이 나아간 거리"""
+        from characters import STRIDE, foot_path
+        near, far = foot_path(0.1), foot_path(0.3)
+        self.assertAlmostEqual(near[0] - far[0], 0.2 * STRIDE)
+        self.assertEqual((near[1], far[1]), (0, 0))
+
+    def test_foot_path_has_no_jumps(self):
         from characters import foot_path
-        stride = 2.0
-        near, _ = foot_path(0.1, stride / 4, 1)
-        far, _ = foot_path(0.3, stride / 4, 1)
-        self.assertAlmostEqual(near - far, 0.2 * stride)
+        steps = [foot_path(i / 500) for i in range(501)]
+        for a, b in zip(steps, steps[1:]):
+            self.assertLess(math.dist(a[:2], b[:2]), 0.05)
+
+    def test_gun_picture_matches_real_muzzle(self):
+        """돌아서는 도중에 쏴도 그림의 총구와 총알이 나가는 자리가 같다."""
+        from characters import PlayerArt
+        w, art = empty_world(), PlayerArt()
+        for facing in (1, -1):
+            for _ in range(4):                  # 0.07초: 아직 돌아서는 중
+                w.update(DT, Controls(move=facing))
+                art.update(DT, w)
+            w.fire_wait = 0
+            w.fire()
+            art.handle(w.take_events())
+            art.update(DT, w)
+            (x, y), angle = art.gun()
+            self.assertAlmostEqual(w.x + x, w.muzzle()[0])
+            self.assertAlmostEqual(w.y + y, w.muzzle()[1])
+            self.assertGreater(math.cos(angle) * facing, 0.9)
+
+    def test_pose_settles(self):
+        """용수철이 튀어 나가지 않고 가라앉는다. 느린 컴퓨터(0.04초)에서도 같다."""
+        from characters import PlayerArt
+        w, art = empty_world(), PlayerArt()
+        for dt in (DT, 0.04):
+            art.handle([("strong", 0, 0, ""), ("hurt", 0, 0, ""), ("jump", 0, 0, "")])
+            for _ in range(round(2 / dt)):
+                art.update(dt, w)
+            for spring in (art.lean, art.crouch, art.head):
+                self.assertLess(abs(spring.value), 0.01)
 
 
 class ColorTest(unittest.TestCase):

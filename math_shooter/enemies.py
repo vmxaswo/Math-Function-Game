@@ -15,7 +15,7 @@ class Enemy:
         self.speed, self.radius = data["speed"], data["radius"]
         self.time = 0.0
         self.base_y = y
-        self.shield = self.gun = False
+        self.gun = False
         self.reload = C.GUN_FIRST           # 다음 발사까지 남은 시간
         self.flash = 0.0                    # 맞았을 때 번쩍이는 시간
 
@@ -35,11 +35,6 @@ class Enemy:
     def gun_angle(self, x, y):
         """총에서 (x, y)를 바라보는 각"""
         return math.atan2(y - self.y, x - self.x)
-
-    def blocks(self, bullet_direction, slope):
-        """방패가 막는가: 앞에서 오면서, 가파르게 내려오지 않는 총알을 막는다."""
-        return (self.shield and bullet_direction != self.direction
-                and slope > C.SHIELD_SLOPE + 1e-6)
 
     def hurt(self, amount):
         self.last_value = self.value        # 터질 때 보여줄 숫자
@@ -70,7 +65,7 @@ def max_value(distance):
     return C.VALUE_BASE + int(distance / C.VALUE_GROWTH)
 
 
-def make_enemy(rng, distance, x, direction, shields=False):
+def make_enemy(rng, distance, x, direction):
     kinds = [k for k, d in C.ENEMIES.items() if distance >= d["from"]]
     kind = rng.choices(kinds, [C.ENEMIES[k]["weight"] for k in kinds])[0]
     top = max_value(distance)
@@ -78,9 +73,6 @@ def make_enemy(rng, distance, x, direction, shields=False):
     y = rng.uniform(2.0, 6.0) if kind == "wave" else C.ENEMIES[kind]["radius"]
     enemy = Enemy(kind, value, x, y, direction)
     enemy.speed *= rng.uniform(1 - C.SPEED_SPREAD, 1 + C.SPEED_SPREAD)
-    if shields and kind in ("number", "sum"):
-        enemy.shield = rng.random() < C.SHIELD_CHANCE
-        enemy.speed *= C.SHIELD_SPEED if enemy.shield else 1
-    if kind == "number" and distance >= C.GUN_FROM and not enemy.shield:
+    if kind == "number" and distance >= C.GUN_FROM:
         enemy.gun = rng.random() < C.GUN_CHANCE
     return enemy
