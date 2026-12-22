@@ -5,9 +5,9 @@ import config as C
 
 # 웨이브가 끝난 뒤의 보상: (종류, 이름)
 WAVE_REWARDS = {
-    1: ("skill", "derivative"), 2: ("weapon", "absolute"), 3: ("skill", "integral"),
-    4: ("weapon", "sine"), 5: ("upgrade", None), 6: ("upgrade", None),
-    7: ("weapon", "cubic"), 8: ("upgrade", None), 9: ("upgrade", None),
+    1: ("skill", "derivative"), 2: ("weapon", "cubic"), 3: ("skill", "integral"),
+    4: ("weapon", "quartic"), 5: ("upgrade", None), 6: ("upgrade", None),
+    7: ("weapon", "sine"), 8: ("upgrade", None), 9: ("upgrade", None),
     10: ("victory", None),
 }
 

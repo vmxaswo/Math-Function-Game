@@ -124,6 +124,8 @@ class App:
             self.press(self.to_canvas(event.pos))
         elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.release()
+        elif event.type == pygame.MOUSEWHEEL and self.screen in ("learn", "play"):
+            self.control.wheel(event.y)
         elif event.type == pygame.TEXTINPUT and self.screen == "title":
             self.nickname = (self.nickname + event.text)[:12]
         elif event.type == pygame.KEYDOWN:
@@ -163,8 +165,8 @@ class App:
             elif key == pygame.K_RETURN:
                 self.new_game()
         elif self.screen == "play":
-            # 끄는 도중에는 함수와 스킬을 바꿀 수 없다.
-            if self.control.handle:
+            # 조준하는 도중에는 함수와 스킬을 바꿀 수 없다.
+            if self.control.held:
                 return
             if key in SKILL_KEYS:
                 self.battle.toggle_skill(SKILL_KEYS[key])

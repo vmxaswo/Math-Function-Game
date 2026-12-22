@@ -66,48 +66,47 @@ def draw_text(surface, text, pos, size=20, color=C.BLACK, bold=False, anchor="to
     return rect
 
 
-# ── 마우스로 그래프 끌기 ───────────────────────
+# ── 마우스로 조준하기 ────────────────────────
 class GraphInput:
-    """손잡이를 누르고, 끌고, 놓는 동작. 전투와 연습 화면이 함께 쓴다."""
+    """누르면 그래프가 마우스로 가고, 떼면 발사. 휠은 위아래. 전투와 연습 화면이 함께 쓴다."""
 
     def __init__(self, weapon):
         self.use(weapon)
 
     def use(self, weapon):
         self.weapon = weapon
-        self.handle = None          # 잡고 있는 손잡이 이름
+        self.held = False
         self.before = dict(weapon.coefs)
 
     def press(self, pos):
-        """가장 가까운 손잡이를 잡는다."""
-        def gap(name):
-            return math.dist(to_screen(*handles[name]), pos)
-        handles = self.weapon.handles()
-        nearest = min(handles, key=gap)
-        if gap(nearest) > C.GRAB_RADIUS:
+        """좌표평면 안을 누르면 조준을 시작한다."""
+        if not PLOT.collidepoint(pos):
             return False
-        px, py = to_screen(*handles[nearest])
-        self.handle, self.start = nearest, pos
-        self.offset = (px - pos[0], py - pos[1])    # 잡는 순간 튀지 않게
-        self.moved = False
+        self.held = True
         self.before = dict(self.weapon.coefs)
+        self.move(pos)
         return True
 
     def move(self, pos):
-        if not self.handle:
-            return
-        self.moved = self.moved or math.dist(pos, self.start) > C.CLICK_SLOP
-        if self.moved:
-            self.weapon.drag(self.handle, *to_math(pos[0] + self.offset[0],
-                                                   pos[1] + self.offset[1]))
+        if self.held:
+            self.pos = pos
+            self.weapon.aim(*to_math(*pos))
+
+    def wheel(self, notches):
+        """누르고 있는 동안 굴려도 기준점은 계속 마우스를 따라간다."""
+        if not self.held:
+            self.before = dict(self.weapon.coefs)
+        self.weapon.shift(notches * C.WHEEL_STEP)
+        if self.held:
+            self.move(self.pos)
 
     def release(self):
-        """손잡이를 잡고 있다가 놓았으면 True (= 발사)"""
-        held, self.handle = self.handle, None
-        return held is not None
+        """누르고 있다가 뗐으면 True (= 발사)"""
+        held, self.held = self.held, False
+        return held
 
     def changed(self):
-        """잡기 전과 달라진 계수 이름들"""
+        """조준하기 전과 달라진 계수 이름들"""
         return {k for k, v in self.weapon.coefs.items() if v != self.before[k]}
 
 
@@ -318,12 +317,12 @@ def draw_graph(surface, weapon, color, margin=C.HIT_MARGIN):
         thick_curve(surface, color, run, width)
 
 
-def draw_handles(surface, weapon, color, held=None):
-    for name, point in weapon.handles().items():
-        pos = to_screen(*point)
-        radius = C.HANDLE_RADIUS + (4 if held == name else 0)
-        pygame.draw.circle(surface, C.WHITE, pos, radius + 2)
-        pygame.draw.circle(surface, color, pos, radius, 0 if name == "center" else 5)
+def draw_marker(surface, weapon, color):
+    """그래프의 기준점: 누른 점(이차), 변곡점(삼차), 극댓값(사차), 첫 봉우리(삼각)"""
+    x, y = weapon.marker()
+    if C.Y_MIN - 0.05 <= y <= C.Y_MAX + 0.05:
+        pygame.draw.circle(surface, C.WHITE, to_screen(x, y), C.MARKER_RADIUS + 2)
+        pygame.draw.circle(surface, color, to_screen(x, y), C.MARKER_RADIUS, 4)
 
 
 def draw_area(surface, weapon, progress=1.0, alpha=60):
@@ -425,7 +424,7 @@ def draw_panel(surface, battle, weapon):
     draw_skill_slot(surface, (x, 574, w, 74), "W  적분", "integral", battle,
                     f"{battle.gauge:g}/{stats.gauge_need}", battle.gauge / stats.gauge_need)
     hint = {"derivative": "미분 장전! 함수 적을 노리세요", "integral": "적분 장전! 색칠된 곳이 폭발해요"}
-    draw_text(surface, hint.get(battle.skill, "손잡이를 끌고 놓으면 발사!"), (x, 668), 18,
+    draw_text(surface, hint.get(battle.skill, "누르면 조준, 떼면 발사! 휠은 위아래"), (x, 668), 18,
               skill_color(battle.skill) or C.GRAY, bold=True)
 
 
@@ -477,8 +476,7 @@ def draw_battle(surface, battle, control, effects, changed):
     effects.draw_texts(surface)
     surface.set_clip(None)
     shake_plot(surface, effects)
-    # 적에게 가려지거나 y축에서 반쪽만 보이지 않게 마지막에 그린다.
-    draw_handles(surface, weapon, color, control.handle)
+    draw_marker(surface, weapon, color)     # 적에게 가려지지 않게 마지막에 그린다
     draw_formula(surface, weapon, changed)
     draw_panel(surface, battle, weapon)
 
@@ -512,7 +510,7 @@ def draw_title(surface, nickname):
     points = [(x, 120 + (x - cx) ** 2 / 900) for x in range(cx - 520, cx + 521, 2)]
     thick_curve(surface, C.GRAPH_COLORS["quadratic"], points, 6)
     draw_text(surface, "그래프 방어선", (cx, 250), 72, bold=True, anchor="center")
-    draw_text(surface, "함수 그래프를 끌어 조준하고, 놓아서 쏘고, y축을 지키세요!", (cx, 330), 24,
+    draw_text(surface, "눌러서 조준하고, 떼어서 쏘고, y축을 지키세요!", (cx, 330), 24,
               C.GRAY, anchor="center")
     draw_text(surface, "별명 (실명은 쓰지 마세요)", (cx, 440), 20, C.GRAY, anchor="center")
     box = pygame.Rect(cx - 180, 460, 360, 56)
@@ -535,7 +533,7 @@ def draw_learn(surface, control, effects, changed):
     draw_graph(surface, weapon, color)
     effects.draw(surface, C.HIT_MARGIN)
     surface.set_clip(None)
-    draw_handles(surface, weapon, color, control.handle)
+    draw_marker(surface, weapon, color)
     draw_formula(surface, weapon, changed)
     draw_text(surface, "새 함수!", (PANEL_X, 30), 22, C.GRAY)
     draw_text(surface, weapon.name, (PANEL_X, 58), 38, bold=True)
@@ -543,7 +541,7 @@ def draw_learn(surface, control, effects, changed):
     y = 180
     for line in weapon.guide:
         y = draw_wrapped(surface, line, PANEL_X, y, PANEL_W) + 16
-    draw_wrapped(surface, "지금 손잡이를 직접 끌어 보세요!", PANEL_X, y + 10, PANEL_W, C.CHANGED)
+    draw_wrapped(surface, "그래프 위를 눌러 끌어 보고, 휠도 굴려 보세요!", PANEL_X, y + 10, PANEL_W, C.CHANGED)
     draw_button(surface, NEXT_BUTTON, "전투 시작")
 
 

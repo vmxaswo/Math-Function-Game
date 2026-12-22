@@ -62,10 +62,21 @@ def to_row(log, nickname, wave, won, hp):
     return row
 
 
+def set_aside_old_format(path, names):
+    """함수 구성이 바뀌어 칸 이름이 달라졌으면 옛 기록 파일의 이름을 바꿔 보관한다."""
+    if not path.exists():
+        return
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        old_names = next(csv.reader(file), [])
+    if old_names != names:
+        path.rename(path.with_name(f"{path.stem}_{datetime.now():%Y%m%d_%H%M%S}.csv"))
+
+
 def save_csv(row, path=C.RECORD_FILE):
     """한 판을 한 줄로 덧붙인다. utf-8-sig라야 엑셀에서 한글이 안 깨진다."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    set_aside_old_format(path, list(row))
     is_new = not path.exists()
     with path.open("a", newline="", encoding="utf-8" if not is_new else "utf-8-sig") as file:
         writer = csv.DictWriter(file, fieldnames=list(row))

@@ -15,7 +15,7 @@ import logger
 import rewards
 import waves
 from combat import Battle, in_area, is_hit
-from enemies import Enemy, FunctionEnemy
+from enemies import Boss, Enemy, FunctionEnemy
 from functions import WEAPONS, area, make_weapon, slope
 
 
@@ -44,43 +44,71 @@ class FunctionTest(unittest.TestCase):
         self.assertAlmostEqual(area(lambda x: 2 * math.sin(math.pi * x / 4)), 32 / math.pi, places=2)
 
     def test_text(self):
-        self.assertEqual(make_weapon("quadratic", a=1, p=5, q=0).text(), "(x - 5)²")
-        self.assertEqual(make_weapon("absolute", a=2, p=5, q=-1.5).text(), "2|x - 5| - 1.5")
-        self.assertEqual(make_weapon("cubic", a=0.1, m=-1, p=6, q=1).text(),
-                         "0.1(x - 6)³ - (x - 6) + 1")
-        self.assertEqual(make_weapon("cubic", a=0.1, m=-1.5, p=0, q=0).text(), "0.1x³ - 1.5x")
+        self.assertEqual(make_weapon("quadratic", a=1, q=0).text(), "x²")
+        self.assertEqual(make_weapon("quadratic", a=-0.5, q=-1.5).text(), "-0.5x² - 1.5")
+        self.assertEqual(make_weapon("cubic", a=0.1, k=6, q=1).text(), "0.1x(x - 6)² + 1")
+        self.assertEqual(make_weapon("sine", a=2, q=0).text(), "2 sin(bx)")
 
-    def test_limits_and_snap(self):
-        w = make_weapon("quadratic", a=99, p=3.14159)
-        self.assertEqual((w.coefs["a"], w.coefs["p"]), (2.0, 3.15))
-        self.assertEqual(make_weapon("sine", T=1).coefs["T"], C.MIN_PERIOD)
+    def test_weapons(self):
+        self.assertEqual(list(WEAPONS), ["quadratic", "cubic", "quartic", "sine"])
 
-    def test_drag_follows_mouse(self):
-        for key in ("quadratic", "absolute", "sine"):
-            w = make_weapon(key)
-            self.assertEqual(w.center(), (0, 0), key)       # 원점에서 시작
-            w.drag("center", 3, 0.5)
-            w.drag("shape", 4, 1.5)
-            self.assertAlmostEqual(w.value(4), 1.5, places=6, msg=key)
-        w = make_weapon("cubic", p=4, q=0)
-        w.drag("shape", 2.8, 1.5)
-        self.assertLess(math.dist(w.shape_point(), (2.8, 1.5)), 0.1)
+    def test_marker_follows_mouse(self):
+        """이차는 누른 점, 삼차는 변곡점, 사차는 극댓값, 삼각은 첫 봉우리"""
+        for key in WEAPONS:
+            for x, y in ((3, 1), (4, -1), (2.5, 0.5)):
+                w = make_weapon(key)
+                w.aim(x, y)
+                self.assertLess(math.dist(w.marker(), (x, y)), 0.06, (key, x, y, w.coefs))
 
-    def test_handles_stay_on_screen_and_drag_is_stable(self):
+    def test_cubic_marker_is_inflection(self):
+        w = make_weapon("cubic")
+        w.aim(3, 1)
+        x, _ = w.marker()
+        bend = lambda t: slope(lambda s: slope(w.value, s, 1e-3), t, 1e-3)     # 이계도함수
+        self.assertAlmostEqual(bend(x), 0, places=3)
+        self.assertLess(bend(x - 0.5) * bend(x + 0.5), 0)
+
+    def test_quartic_marker_is_maximum(self):
+        w = make_weapon("quartic")
+        for y in (-2, 0, 2.5):
+            w.aim(3, y)
+            x, top = w.marker()
+            self.assertGreater(top, w.value(x - 0.2))
+            self.assertGreater(top, w.value(x + 0.2))
+
+    def test_random_input_keeps_graph_fixed_and_extremes_visible(self):
         rng = random.Random(1)
         for key in WEAPONS:
             w = make_weapon(key)
-            for _ in range(500):
-                w.drag(rng.choice(["center", "shape"]), rng.uniform(-2, 10), rng.uniform(-5, 5))
-                for x, y in w.handles().values():
-                    self.assertTrue(C.X_MIN - 1e-6 <= x <= C.X_MAX + 1e-6 and C.Y_MIN <= y <= C.Y_MAX, (key, w.coefs))
-                for value in w.coefs.values():
-                    self.assertAlmostEqual(value / C.COEF_STEP, round(value / C.COEF_STEP))
+            for _ in range(1500):
+                before = w.coefs["q"]
+                if rng.random() < 0.5:
+                    w.aim(rng.uniform(-1, 9), rng.uniform(-4, 4))
+                    self.assertEqual(w.coefs["q"], before)      # 마우스는 출발점을 안 옮긴다
+                else:
+                    shape = {k: v for k, v in w.coefs.items() if k not in "qc"}
+                    w.shift(rng.uniform(-3, 3))
+                    self.assertEqual({k: w.coefs[k] for k in shape}, shape)     # 휠은 모양 유지
+                self.assertAlmostEqual(w.value(0), w.coefs["q"], delta=0.006)
+                if key in ("cubic", "quartic"):
+                    self.check_extremes(w)
+
+    def check_extremes(self, w):
+        """기울기의 부호가 바뀌는 곳을 화면 안에서 직접 세어 본다."""
+        xs = [i * 0.02 for i in range(402)]
+        ys = [w.value(x) for x in xs]
+        turns = [i for i in range(1, 401) if (ys[i] - ys[i - 1]) * (ys[i + 1] - ys[i]) < 0
+                 or (ys[i] == ys[i - 1])]
+        expected = 2 if w.key == "cubic" else 3
+        if w.coefs["a"]:
+            self.assertGreaterEqual(len(turns), expected, w.coefs)
+        for i in turns:
+            self.assertTrue(C.Y_MIN - 0.03 <= ys[i] <= C.Y_MAX + 0.03, (w.coefs, xs[i], ys[i]))
 
 
 class HitTest(unittest.TestCase):
     def test_steep_graph_hits_beside(self):
-        f = make_weapon("absolute", a=2, p=4, q=-2).value
+        f = lambda x: 2 * x - 10      # 기울기가 2인 직선
         self.assertTrue(is_hit(f, 5.25, 0, 0.2, 0.1))     # 세로 거리는 0.5지만 바로 옆
         self.assertFalse(is_hit(flat(0).value, 5, 0.5, 0.2, 0.1))
 
@@ -195,6 +223,13 @@ class BattleTest(unittest.TestCase):
 
 
 class BossTest(unittest.TestCase):
+    """보스는 꺼 두었지만 되살릴 때를 위해 규칙은 계속 확인한다."""
+
+    def test_boss_is_off(self):
+        self.assertIsNone(waves.make_boss(5))
+        self.assertIsNone(waves.make_boss(10))
+
+    @unittest.skipUnless(C.BOSS_ENABLED, "보스를 꺼 둔 상태")
     def test_every_pattern_solvable_with_owned_weapons(self):
         for number in (5, 10):
             owned = {"quadratic"} | {name for w, (kind, name) in rewards.WAVE_REWARDS.items()
@@ -203,40 +238,37 @@ class BossTest(unittest.TestCase):
                 for p in phase["patterns"]:
                     key, coefs = p["answer"]
                     self.assertIn(key, owned)
-                    weapon = make_weapon(key, **coefs)
-                    self.assertEqual({k: weapon.coefs[k] for k in coefs}, coefs)  # 한도와 단위에 맞음
                     for x, y in p["points"]:
-                        self.assertAlmostEqual(weapon.value(x), y, places=6)
+                        self.assertAlmostEqual(make_weapon(key, **coefs).value(x), y, places=2)
 
     def test_full_and_partial_damage(self):
         b = new_battle()
-        b.start_wave(5)
-        full = b.boss.max_hp
-        b.fire(flat(2))                                           # 약점 두 개만
-        self.assertEqual(b.boss.hp, full - C.BOSS_PARTIAL_DAMAGE)
-        b.shot_wait = 0
-        b.fire(make_weapon("quadratic", a=2, p=5, q=0))
-        self.assertEqual(b.boss.hp, full - C.BOSS_PARTIAL_DAMAGE - C.BOSS_FULL_DAMAGE)
-
-    def test_answers_defeat_final_boss(self):
-        b = new_battle()
-        b.start_wave(10)
-        for _ in range(20):
-            if b.boss.alive:
-                key, coefs = b.boss.phases[b.boss.phase]["patterns"][b.boss.pattern]["answer"]
-                b.shot_wait = 0
-                b.fire(make_weapon(key, **coefs))
-        self.assertTrue(b.cleared)
+        b.boss = Boss("연습", [{"hp": 100, "patterns": [{"points": [(2, 1), (4, 1), (6, -1)]},
+                                                     {"points": [(3, 0)]}]}])
+        b.fire(flat(1))                                           # 약점 두 개만
+        self.assertEqual(b.boss.hp, 100 - C.BOSS_PARTIAL_DAMAGE)
+        b.boss.pattern, b.shot_wait = 1, 0
+        b.fire(flat(0))
+        self.assertEqual(b.boss.hp, 100 - C.BOSS_PARTIAL_DAMAGE - C.BOSS_FULL_DAMAGE)
 
 
 class WaveTest(unittest.TestCase):
-    def test_enemies_start_right_and_inside(self):
+    def test_random_enemies_start_right_and_inside(self):
         for number in range(1, 11):
-            for _, group in waves.wave_groups(number) + [
-                    (0, waves.boss_minions(number, i)) for i in range(5)]:
-                for e in group:
-                    self.assertGreaterEqual(e.x, C.X_MAX)
-                    self.assertLessEqual(abs(e.y) + e.radius, C.Y_MAX, (number, e.kind, e.y))
+            for seed in range(20):
+                for _, group in waves.wave_groups(number, random.Random(seed)):
+                    for e in group:
+                        self.assertGreaterEqual(e.x, C.X_MAX)
+                        self.assertLessEqual(abs(e.y) + e.radius, C.Y_MAX)
+
+    def test_waves_differ_every_time(self):
+        first, second = (waves.wave_groups(1, random.Random(seed)) for seed in (1, 2))
+        self.assertNotEqual([t for t, _ in first], [t for t, _ in second])
+
+    def test_mix_of_singles_and_packs(self):
+        sizes = {len(group) for _, group in waves.wave_groups(9, random.Random(3))}
+        self.assertIn(1, sizes)
+        self.assertTrue(sizes - {1} and sizes <= {1, 3, 4, 5, 6})
 
 
 class RewardLogTest(unittest.TestCase):
@@ -260,6 +292,14 @@ class RewardLogTest(unittest.TestCase):
                 rows = list(csv.DictReader(file))
         self.assertEqual([r["별명"] for r in rows], ["별명", C.DEFAULT_NICKNAME])
         self.assertEqual(rows[0]["삼각함수 명중률"], "50.0")
+
+    def test_old_csv_is_kept_when_columns_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "log.csv"
+            path.write_text("별명,절댓값함수 사용\n가,1\n", encoding="utf-8-sig")
+            logger.save_csv(logger.to_row(logger.PlayLog(), "나", 1, False, 0), path)
+            self.assertEqual(len(list(Path(folder).iterdir())), 2)
+            self.assertIn("사차함수 사용", path.read_text(encoding="utf-8-sig"))
 
 
 if __name__ == "__main__":

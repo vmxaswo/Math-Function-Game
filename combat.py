@@ -56,7 +56,7 @@ class Battle:
         self.wave, self.time = number, 0
         self.groups = sorted(waves.wave_groups(number), key=lambda group: group[0])
         self.boss = waves.make_boss(number)
-        self.minion_timer, self.minion_count = C.BOSS_MINION_EVERY / 2, 0
+        self.minion_timer = C.BOSS_MINION_EVERY / 2
         self.enemies = []
         self.skill = None
         self.shot_wait = self.derivative_wait = 0
@@ -97,8 +97,7 @@ class Battle:
         if self.boss and self.boss.alive:
             self.minion_timer -= dt
             if self.minion_timer <= 0:
-                self.enemies += waves.boss_minions(self.wave, self.minion_count)
-                self.minion_count += 1
+                self.enemies += waves.boss_minions()
                 self.minion_timer = C.BOSS_MINION_EVERY
 
     def _leak(self, enemy):

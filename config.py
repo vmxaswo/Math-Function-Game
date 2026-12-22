@@ -9,9 +9,7 @@ SCREEN_W, SCREEN_H = 1280, 780
 FPS = 60
 UNIT = 108                # 좌표 1칸의 픽셀 수
 PLOT_LEFT, PLOT_TOP = 50, 106
-HANDLE_RADIUS = 11        # 손잡이 그림 크기(픽셀)
-GRAB_RADIUS = 30          # 이 거리 안을 누르면 손잡이가 잡힌다(픽셀)
-CLICK_SLOP = 4            # 이만큼은 움직여도 '제자리 클릭'으로 본다(픽셀)
+MARKER_RADIUS = 9         # 그래프의 기준점 그림 크기(픽셀)
 FONT_NAMES = ["malgungothic", "applesdgothicneo", "applegothic", "nanumgothic",
               "nanumbarungothic", "notosanscjkkr", "notosanskr"]
 
@@ -23,19 +21,21 @@ GRAY = (120, 125, 133)
 LIGHT = (243, 244, 247)
 ENEMY_FILL = (196, 200, 207)
 ENEMY_LINE = (70, 74, 82)
-GRAPH_COLORS = {"quadratic": (37, 99, 235), "absolute": (217, 70, 40),
-                "sine": (13, 148, 136), "cubic": (147, 51, 234)}
+GRAPH_COLORS = {"quadratic": (37, 99, 235), "cubic": (147, 51, 234),
+                "quartic": (217, 70, 40), "sine": (13, 148, 136)}
 CHANGED = (230, 30, 90)       # 끄는 동안 바뀐 계수
 DERIVATIVE = (234, 120, 0)
 INTEGRAL = (22, 163, 74)
 WEAK = (225, 29, 72)
 
 # ── 그래프 계수 제한 ─────────────────────────
-COEF_STEP = 0.05           # 계수가 바뀌는 최소 단위
-MAX_A = 2.0                # 이차·절댓값의 |a| 한도
-MIN_PERIOD, MAX_PERIOD = 2.0, 8.0
-MAX_AMPLITUDE = 3.0
-CUBIC_MAX_A, CUBIC_MAX_M = 2.0, 6.0
+COEF_STEP = 0.05           # 마우스 위치와 위아래 이동(q)의 최소 단위
+WHEEL_STEP = 0.1           # 휠 한 칸에 위아래로 움직이는 거리
+MAX_A = 2.0                # 이차함수의 |a| 한도
+MIN_PERIOD, MAX_PERIOD = 2.0, 32.0   # 최대는 첫 봉우리가 화면 오른쪽 끝에 올 때
+CUBIC_MIN_K = 0.6
+QUARTIC_MIN_H = 0.5
+QUARTIC_DEPTH = 1.0        # 사차함수의 극솟값이 출발점·극댓값보다 내려가는 깊이
 
 # ── 계산 정밀도 ───────────────────────────
 DIFF_H = 1e-4              # 중앙차분의 h
@@ -68,6 +68,8 @@ MAX_DEGREE = 3
 SPAWN_X = 8.3
 
 # ── 보스 ───────────────────────────────
+# 지금은 꺼 두었다. 켜기 전에 waves.py의 약점을 새 함수에 맞게 다시 만들어야 한다.
+BOSS_ENABLED = False
 WEAK_RADIUS = 0.13
 BOSS_FULL_DAMAGE = 40      # 한 발로 약점을 모두 지났을 때
 BOSS_PARTIAL_DAMAGE = 2    # 일부만 지났을 때, 적분에 닿았을 때
