@@ -1,0 +1,169 @@
+"""규칙 테스트. math_shooter 폴더에서: python -m unittest discover tests"""
+import math
+import random
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config as C
+from enemies import Enemy, make_enemy, max_value
+from functions import FUNCTIONS, ORDER, advance, snap
+from world import Controls, Item, World
+
+DT = 1 / 60
+
+
+def empty_world(*powers):
+    w = World(random.Random(1))
+    w.enemies, w.items, w.platforms = [], [], []
+    w.spawn_wait = w.next_platform = w.next_operator = w.next_function = 1e9
+    w.power = {p: 5.0 for p in powers}
+    return w
+
+
+def run(w, seconds, controls=None):
+    for _ in range(round(seconds / DT)):
+        w.update(DT, controls or Controls())
+
+
+class FunctionTest(unittest.TestCase):
+    def test_eight_functions_leave_from_muzzle(self):
+        self.assertEqual(len(ORDER), 8)
+        for key in ORDER[1:]:
+            self.assertAlmostEqual(FUNCTIONS[key].value(3, 0), 0, msg=key)
+        self.assertEqual(FUNCTIONS["constant"].value(3, 9), 3)
+
+    def test_bullet_speed_is_same_on_every_curve(self):
+        for key in ORDER:
+            f, x, length = FUNCTIONS[key], 0.0, 0.0
+            for _ in range(200):
+                nx = advance(f, 2, x, 0.05)
+                length += math.dist((x, f.value(2, x)), (nx, f.value(2, nx)))
+                x = nx
+            self.assertAlmostEqual(length, 10, delta=0.15, msg=key)
+
+    def test_snap(self):
+        self.assertEqual((snap(1.26), snap(99), snap(-0.01)), (1.3, C.COEF_LIMIT, 0.0))
+
+
+class GunTest(unittest.TestCase):
+    def test_bullet_follows_graph_and_hits(self):
+        for key in ORDER:
+            w = empty_world()
+            w.current, w.coefs[key] = key, 1.0
+            ox, oy = w.muzzle()
+            y = oy + FUNCTIONS[key].value(1, 7)
+            w.enemies = [Enemy("sum", 50, ox + 7, y, -1)]
+            w.fire()
+            run(w, 0.7)
+            self.assertEqual(w.enemies[0].value, 50 - C.DAMAGE, key)
+
+    def test_shoots_left_when_facing_left(self):
+        w = empty_world()
+        w.facing = -1
+        w.fire()
+        run(w, 0.1)
+        self.assertLess(w.bullets[0].pos[0], w.x)
+
+    def test_number_is_hp(self):
+        w = empty_world()
+        w.enemies = [Enemy("number", 5, 5, 0.9, -1)]
+        w.fire()
+        run(w, 0.3)
+        self.assertEqual(w.enemies[0].value, 2)
+        w.fire()
+        run(w, 0.3)
+        self.assertEqual((w.enemies, w.kills), ([], 1))
+
+    def test_digit_is_one_strong_shot(self):
+        w = empty_world()
+        w.owned, w.current = ORDER[:2], "linear"
+        self.assertFalse(w.toggle_digit())
+        w.digits = [4]
+        w.coefs["linear"] = -0.5
+        self.assertTrue(w.toggle_digit())
+        self.assertEqual(w.aim()[1], -4)            # 아래로 겨누던 방향은 유지
+        w.fire()
+        self.assertEqual(w.bullets[0].damage, C.DAMAGE * 5)
+        self.assertEqual((w.digits, w.loaded, w.aim()[1]), ([], False, -0.5))
+
+    def test_operators(self):
+        w = empty_world("+", "-", "×")
+        w.fire()
+        self.assertEqual([b.damage for b in w.bullets], [C.DAMAGE + C.PLUS_DAMAGE] * 3)
+        self.assertAlmostEqual(w.fire_wait, C.FIRE_COOLDOWN * C.MINUS_COOLDOWN)
+        w = empty_world("÷")
+        w.enemies = [Enemy("sum", 50, 5, 1.1, -1)]
+        w.fire()
+        run(w, 0.25)
+        self.assertEqual(len(w.bullets), 2)
+        run(w, C.OPERATOR_TIME)
+        self.assertEqual(w.power, {})
+
+
+class WorldTest(unittest.TestCase):
+    def test_starts_with_single_one(self):
+        w = World(random.Random(1))
+        self.assertEqual([e.value for e in w.enemies], [1])
+        self.assertEqual(w.owned, ["constant"])
+
+    def test_jump_and_land_on_platform(self):
+        w = empty_world()
+        w.platforms = [(-2, 2, 2.8)]
+        w.update(DT, Controls(jump=True))
+        run(w, 1.2)
+        self.assertEqual((w.y, w.on_ground), (2.8, True))
+
+    def test_hurt_once_then_safe(self):
+        w = empty_world()
+        w.enemies = [Enemy("number", 9, 0.2, 0.55, -1)]
+        run(w, 0.5)
+        self.assertEqual(w.hp, C.PLAYER_HP - 1)
+
+    def test_function_item_unlocks_in_order_and_returns_if_missed(self):
+        w = empty_world()
+        w.items = [Item("function", "f(x)", w.x, 1)]
+        w.update(DT, Controls())
+        self.assertEqual((w.owned, w.current), (ORDER[:2], "linear"))
+        w.items = [Item("function", "f(x)", w.camera - 2, 1)]
+        w.update(DT, Controls())
+        self.assertAlmostEqual(w.next_function, w.distance + C.FUNCTION_RETRY, delta=0.1)
+
+    def test_enemy_count_is_limited(self):
+        w = World(random.Random(3))
+        w.hp = 10 ** 9
+        w.distance = 500
+        for _ in range(60 * 60):
+            w.update(DT, Controls())
+            self.assertLessEqual(len(w.enemies), C.MAX_ENEMIES)
+
+    def test_dropped_digit_disappears(self):
+        w = empty_world()
+        w.items = [Item("digit", "3", 8, 1, C.DIGIT_LIFE)]
+        run(w, C.DIGIT_LIFE + 0.1)
+        self.assertEqual(w.items, [])
+
+    def test_enemies_get_bigger(self):
+        self.assertGreater(max_value(500), max_value(0))
+        rng = random.Random(2)
+        self.assertTrue(all(make_enemy(rng, 0, 5, -1).kind == "number" for _ in range(30)))
+        self.assertEqual({make_enemy(rng, 300, 5, -1).kind for _ in range(200)}, set(C.ENEMIES))
+
+    def test_every_item_is_reachable(self):
+        """맵에 놓이는 아이템은 땅이나 발판 바로 위에 있다."""
+        w = World(random.Random(5))
+        w.hp = 10 ** 9
+        for _ in range(3000):
+            w.update(DT, Controls(move=1))
+            for item in w.items:
+                if item.kind != "digit" and w.camera + 1 < item.x < w.camera + C.VIEW_W:
+                    floors = [0.0] + [h for l, r, h in w.platforms if l <= item.x <= r]
+                    self.assertTrue(any(abs(item.y - 0.9 - h) < 1e-6 for h in floors))
+        self.assertGreater(w.distance, 300)
+        self.assertLess(len(w.platforms) + len(w.items), 60)       # 지나간 것은 지워진다
+
+
+if __name__ == "__main__":
+    unittest.main()

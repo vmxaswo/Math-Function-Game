@@ -1,0 +1,56 @@
+"""숫자와 기호 적. 적힌 숫자(value)가 곧 체력이다. Pygame을 쓰지 않는다."""
+import math
+
+import config as C
+
+
+class Enemy:
+    def __init__(self, kind, value, x, y, direction):
+        data = C.ENEMIES[kind]
+        self.kind, self.value = kind, value
+        self.x, self.y = x, y
+        self.direction = direction          # -1이면 왼쪽으로 간다
+        self.speed, self.radius = data["speed"], data["radius"]
+        self.time = 0.0
+        self.base_y = y
+        self.flash = 0.0                    # 맞았을 때 번쩍이는 시간
+
+    @property
+    def alive(self):
+        return self.value > 0
+
+    def hurt(self, amount):
+        self.value = max(0, self.value - amount)
+        self.flash = 0.12
+
+    def update(self, dt, player_x):
+        """움직이고, 새로 만든 적의 목록을 돌려준다."""
+        before, self.time = self.time, self.time + dt
+        self.flash = max(0, self.flash - dt)
+        if self.kind != "wave" and abs(player_x - self.x) > 0.5:
+            self.direction = 1 if player_x > self.x else -1
+        self.x += self.direction * self.speed * dt
+        if self.kind == "wave":             # ∫는 사인 곡선을 그리며 난다
+            self.y = self.base_y + 1.3 * math.sin(2.5 * self.time)
+        elif self.kind == "root":           # √는 |sin| 모양으로 통통 튄다
+            self.y = self.radius + 2.4 * abs(math.sin(3 * self.time))
+        elif self.kind == "sum" and before // C.SUM_EVERY < self.time // C.SUM_EVERY:
+            small = max(1, self.value // 6)
+            return [Enemy("number", small, self.x + self.direction, 0.55, self.direction)]
+        return []
+
+
+def max_value(distance):
+    """멀리 갈수록 커지는 숫자의 최댓값"""
+    return C.VALUE_BASE + int(distance / C.VALUE_GROWTH)
+
+
+def make_enemy(rng, distance, x, direction):
+    kinds = [k for k, d in C.ENEMIES.items() if distance >= d["from"]]
+    kind = rng.choices(kinds, [C.ENEMIES[k]["weight"] for k in kinds])[0]
+    top = max_value(distance)
+    value = max(1, round(rng.randint(max(1, top // 2), top) * C.ENEMIES[kind]["scale"]))
+    y = rng.uniform(2.0, 6.0) if kind == "wave" else C.ENEMIES[kind]["radius"]
+    enemy = Enemy(kind, value, x, y, direction)
+    enemy.speed *= rng.uniform(1 - C.SPEED_SPREAD, 1 + C.SPEED_SPREAD)
+    return enemy
