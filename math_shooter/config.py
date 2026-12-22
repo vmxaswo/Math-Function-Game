@@ -83,7 +83,18 @@ SHIELD_SLOPE = -0.5
 SHIELD_SPEED = 0.7              # 방패를 들면 걸음이 느려진다
 SHIELD_CHANCE = 0.3             # 걷는 적이 방패를 들고 나올 확률
 SHIELD_FUNCTIONS = 3            # 함수가 이만큼 모이면(이차함수부터) 나온다
+# 총을 든 숫자는 나를 조준해 직선으로 쏜다. 쏘기 직전에 총구에 고리가 모인다.
+GUN_FROM = 60.0                 # 이 거리부터 나온다
+GUN_CHANCE = 0.5                # 방패가 없는 숫자가 총을 들 확률
+GUN_FIRST = 0.9                 # 화면에 나타나 첫 발을 쏘기까지(초)
+GUN_EVERY = 2.2                 # 그 뒤로 쏘는 간격(초)
+GUN_WARN = 0.6                  # 쏘기 전에 알려 주는 시간
+GUN_RANGE = 17.0                # 이보다 멀면 쏘지 않는다
+SHOT_SPEED = 7.5
+SHOT_RADIUS = 0.2
+SHOT_LIFE = 4.0
 SUM_EVERY = 3.5                 # Σ가 숫자 적을 만들어 내는 간격
 
 # ── 기록 ───────────────────────────────
 BEST_FILE = "records/math_shooter_best.txt"
+TUTORIAL_FILE = "records/math_shooter_tutorial.txt"     # 있으면 튜토리얼을 이미 한 것

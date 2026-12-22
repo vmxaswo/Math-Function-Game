@@ -85,6 +85,8 @@ class PlayerArt:
         neck = (0.02 + self.lean * 0.6, 1.2 * low)
         breath = 0.0 if world.moving else 0.015 * math.sin(self.time * 2.4)
         self.draw_leg(pen, px, world, hip, 0.5)
+        if self.scarf is None:                  # 막 시작해서 아직 한 번도 움직이지 않았다
+            self.move_scarf(0, world)
         scarf = [((x - world.x) * U, -(y - world.y) * U) for x, y in self.scarf]
         pen.line(scarf, 9, C.WHITE, 3)
         pen.line([px(*hip), px(neck[0], neck[1] + breath)], 8, C.WHITE)
@@ -134,11 +136,33 @@ def body_image(enemy):
     return outlined(enemy.glyph(), "math", glyph_size(enemy.kind, enemy.last_value), color, 1)
 
 
-def draw_enemy(surface, enemy, view):
+def draw_enemy(surface, enemy, view, world):
     {"number": draw_number, "wave": draw_wave, "root": draw_root,
      "sum": draw_sum}[enemy.kind](surface, enemy, view)
     if enemy.shield:
         draw_shield(surface, enemy, view)
+    if enemy.gun:
+        draw_enemy_gun(surface, enemy, view, world)
+
+
+def draw_enemy_gun(surface, enemy, view, world):
+    """나를 겨누는 총. 쏘기 직전에는 총구로 고리가 좁혀 든다."""
+    angle = enemy.gun_angle(world.x, world.y + 0.9)
+    cos, sin = math.cos(angle), math.sin(angle)
+
+    def at(ahead, up=0.0):
+        ahead += enemy.reach - 1
+        return (ahead * cos - up * sin) * U, -(ahead * sin + up * cos) * U
+
+    down = -0.2 if cos > 0 else 0.2             # 손잡이는 언제나 아래쪽
+    pen = Pen((170, 170), (85, 85))
+    pen.line([at(0.45), at(0.98)], 6, C.WHITE)
+    pen.line([at(0.45), at(0.75)], 10, C.WHITE)
+    pen.line([at(0.55), at(0.50, down)], 6, C.WHITE)
+    pen.stamp(surface, view(enemy.x, enemy.y))
+    if enemy.reload < C.GUN_WARN:
+        left = enemy.reload / C.GUN_WARN
+        pygame.draw.circle(surface, C.WHITE, view(enemy.x + enemy.reach * cos, enemy.y + enemy.reach * sin), 8 + 22 * left, 3)
 
 
 def draw_shield(surface, enemy, view):
@@ -169,7 +193,7 @@ def draw_legs(surface, enemy, view, hip, spread, stride, width):
         bone = hip * U * 0.62
         knee = bend(start, foot, bone, bone, -enemy.direction)
         pen.line([start, knee, foot, (foot[0] + enemy.direction * width * 1.4, foot[1])], width, C.WHITE)
-    pen.stamp(surface, view(enemy.x, 0.05))
+    pen.stamp(surface, view(enemy.x, enemy.y - enemy.radius + 0.05))
 
 
 def draw_number(surface, enemy, view):
@@ -178,7 +202,7 @@ def draw_number(surface, enemy, view):
     hop, squash = 0.05 * abs(math.sin(step)), hit_squash(enemy)
     image = body_image(enemy)
     draw_legs(surface, enemy, view, 0.42, 0.13, 1.3, 5)
-    x, y = view(enemy.x, 0.36 + hop)
+    x, y = view(enemy.x, enemy.y - enemy.radius + 0.36 + hop)
     height = image.get_height() * (1 - squash)
     draw_scaled(surface, image, (x, y - height / 2), 1 + squash, 1 - squash,
                 -enemy.direction * 5 + 5 * math.sin(step))

@@ -9,9 +9,11 @@ from art import shatter
 from backdrop import Backdrop
 from characters import STRIDE, PlayerArt
 from effects import Effects, Sounds
+from tutorial import STEPS, Tutorial
 from world import Controls, World
 
-BEST_PATH = Path(__file__).resolve().parent / C.BEST_FILE
+HERE = Path(__file__).resolve().parent
+BEST_PATH, TUTORIAL_PATH = HERE / C.BEST_FILE, HERE / C.TUTORIAL_FILE
 
 
 def load_best():
@@ -21,16 +23,20 @@ def load_best():
         return 0
 
 
-def save_best(value):
+def save(path, text):
     try:
-        BEST_PATH.parent.mkdir(exist_ok=True)
-        BEST_PATH.write_text(str(value))
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
     except OSError:
-        print("최고 기록을 저장하지 못했습니다.")
+        print("기록을 저장하지 못했습니다.")
+
+
+def save_best(value):
+    save(BEST_PATH, str(value))
 
 
 class App:
-    """title → play → dying → result → play → ..."""
+    """title → (tutorial) → play → dying → result → play → ..."""
 
     def __init__(self):
         pygame.mixer.pre_init(Sounds.RATE, -16, 1, 512, allowedchanges=0)
@@ -48,6 +54,8 @@ class App:
             shatter(str(digit), 66 + digit // 2, C.WHITE)
         self.best = load_best()
         self.running, self.screen, self.paused = True, "title", False
+        self.tutorial = None
+        self.first_time = not TUTORIAL_PATH.exists()
         self.held = set()                   # 지금 누르고 있는 키
         self.title_scene()
 
@@ -64,7 +72,18 @@ class App:
         self.jump_time = self.hold_time = 0.0
         self.paused, self.is_new = False, False
         self.screen_time = 0.0
-        self.screen = "play"
+        self.screen, self.tutorial = "play", None
+
+    def start_tutorial(self):
+        self.new_game()
+        self.tutorial, self.screen = Tutorial(), "tutorial"
+        self.world = self.tutorial.world
+
+    def end_tutorial(self):
+        """끝내거나 건너뛰면 다음부터는 저절로 나오지 않는다."""
+        self.first_time = False
+        save(TUTORIAL_PATH, "done")
+        self.new_game()
 
     # ── 입력 ──
     def handle(self, event):
@@ -78,8 +97,13 @@ class App:
             self.held.discard(event.key)
         elif event.type == pygame.KEYDOWN:
             self.held.add(event.key)
-            if self.screen == "play":
+            if self.screen == "tutorial" and event.key == pygame.K_RETURN:
+                self.end_tutorial()
+            elif self.screen in ("play", "tutorial"):
                 self.play_key(event.key)
+            elif self.screen == "title" and (event.key == pygame.K_t or
+                                             event.key == pygame.K_RETURN and self.first_time):
+                self.start_tutorial()
             elif event.key == pygame.K_RETURN and (
                     self.screen == "title" or self.screen == "result" and self.screen_time > 0.6):
                 self.new_game()
@@ -121,7 +145,7 @@ class App:
             self.world.update(dt, Controls(move=1))
             self.world.take_events()
             self.player.update(dt, self.world)
-        elif self.screen == "play":
+        elif self.screen in ("play", "tutorial"):
             self.update_play(dt)
         else:                               # 쓰러진 뒤에는 조각만 느리게 움직인다
             self.effects.update(dt, dt * 0.35 if self.screen == "dying" else dt)
@@ -135,6 +159,8 @@ class App:
         if game_dt:
             self.step_world(game_dt)
         self.effects.update(dt, game_dt)
+        if self.tutorial and self.tutorial.finished:
+            self.end_tutorial()
         if self.world.lost and self.screen == "play":
             self.finish()
 
@@ -147,6 +173,8 @@ class App:
         steps = int(world.x / STRIDE * 2)
         world.update(dt, controls)
         events = world.take_events()
+        if self.tutorial and self.tutorial.update(dt):
+            events.append(("success", world.x, world.y, ""))
         self.player.handle(events)
         if self.player.update(dt, world):
             events.append(("land", world.x, world.y, ""))
@@ -170,8 +198,10 @@ class App:
                       level=5 if title else None, dead=self.screen in ("dying", "result"))
         if title:
             ui.draw_title(self.canvas, self.screen_time, self.best)
-        elif self.screen == "play":
+        elif self.screen in ("play", "tutorial"):
             ui.draw_hud(self.canvas, self.world, self.effects)
+            if self.tutorial:
+                ui.draw_tutorial(self.canvas, self.tutorial, len(STEPS))
         elif self.screen == "result":
             ui.draw_result(self.canvas, self.world, self.screen_time, self.best, self.is_new)
         if self.paused:

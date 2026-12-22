@@ -7,7 +7,7 @@ import pygame
 import config as C
 from art import draw_label, draw_text, ease_out, outlined, render
 from characters import draw_enemy
-from functions import FUNCTIONS, ORDER, advance
+from functions import FUNCTIONS, ORDER
 
 
 class View:
@@ -27,16 +27,17 @@ def draw_world(surface, world, effects, backdrop, player, level=None, dead=False
     view = View(world.camera, effects.shake)
     backdrop.draw(surface, world.camera, world.time, level or len(world.owned))
     draw_platforms(surface, world, view)
-    if level is None and not dead:
-        draw_path(surface, world, view)
     for item in world.items:
         draw_item(surface, item, view, world.time)
     for enemy in world.enemies:
-        draw_enemy(surface, enemy, view)
+        draw_enemy(surface, enemy, view, world)
     if level is None and not dead and not world.shields_broken:
         draw_shield_help(surface, world, view)
     for bullet in world.bullets:
         draw_bullet(surface, bullet, view)
+    for shot in world.enemy_shots:              # 적의 총알은 꼬리 없는 고리
+        pygame.draw.circle(surface, C.BLACK, view(shot.x, shot.y), 13)
+        pygame.draw.circle(surface, C.WHITE, view(shot.x, shot.y), 10, 4)
     if not dead:
         player.draw(surface, world, view)
     draw_ground(surface, world, view)
@@ -73,24 +74,8 @@ def draw_shield_help(surface, world, view):
     if shields:
         enemy = min(shields, key=lambda e: abs(e.x - world.x))
         x, y = view(enemy.x, enemy.y + enemy.radius + 1.9)
-        image = outlined("굵은 점선으로 내리꽂기", "body", 20)
+        image = outlined("기울기 −0.5 이하로 내리꽂기", "body", 20)
         surface.blit(image, image.get_rect(center=(max(130, min(C.SCREEN_W - 130, x)), y)))
-
-
-def draw_path(surface, world, view):
-    """총알이 날아갈 길. 점선이 앞으로 흘러간다. 방패를 넘길 만큼 가파르게 내려오는 곳은 굵다."""
-    function, a = world.aim()
-    ox, oy = world.muzzle()
-    x = advance(function, a, 0.0, 0.25 + world.time * 3 % 0.55)
-    for _ in range(46):
-        end = advance(function, a, x, 0.24)
-        y1, y2 = oy + function.value(a, x), oy + function.value(a, end)
-        if y1 < 0 or y2 < 0:
-            break
-        steep = function.slope(a, end) <= C.SHIELD_SLOPE + 1e-6
-        pygame.draw.line(surface, C.WHITE, view(ox + world.facing * x, y1),
-                         view(ox + world.facing * end, y2), 7 if steep else 4 if world.loaded else 2)
-        x = advance(function, a, x, 0.55)
 
 
 def draw_bullet(surface, bullet, view):
@@ -235,7 +220,28 @@ def draw_banner(surface, effects):
 
 # ── 시작 화면과 결과 화면 ──────────────────────
 KEYS = [("A D", "이동"), ("SPACE", "점프"), ("J", "발사"), ("W S", "계수 조절"),
-        ("1~8", "함수"), ("K", "숫자 끼우기"), ("P", "멈춤")]
+        ("1~8", "함수"), ("K", "숫자 끼우기"), ("P", "멈춤"), ("T", "튜토리얼")]
+
+
+def draw_tutorial(surface, tutorial, steps):
+    """위쪽 가운데에 지금 할 일 하나만 크게 보여준다."""
+    step, done = tutorial.step, tutorial.wait > 0
+    title = render(step.text, "title", 46)
+    key = render(step.keys, "title", 34)
+    x = 640 - (title.get_width() + key.get_width() + 46) / 2
+    y = 142
+    if done:                                    # 해내면 흰 띠로 뒤집힌다
+        pygame.draw.rect(surface, C.WHITE, (0, y - 38, C.SCREEN_W, 76))
+        draw_text(surface, step.text, (640, y), "title", 46, C.BLACK, "center")
+    else:
+        pygame.draw.rect(surface, C.BLACK, (0, y - 38, C.SCREEN_W, 112))
+        box = draw_label(surface, step.keys, (x, y), "title", 34, "midleft", (12, 3))
+        surface.blit(title, title.get_rect(midleft=(box.right + 22, y)))
+        draw_text(surface, step.hint, (640, y + 52), "body", 21, anchor="center")
+    for i in range(steps):                      # 진행 칸
+        box = pygame.Rect(640 - steps * 13 + i * 26, 92, 20, 6)
+        pygame.draw.rect(surface, C.WHITE, box, 0 if i < tutorial.index + done else 1)
+    draw_text(surface, "ENTER  건너뛰기", (1246, 690), "body", 17, anchor="midright")
 
 
 def draw_title(surface, time, best):

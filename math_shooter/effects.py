@@ -24,8 +24,9 @@ class Sounds:
             "hit": self.make(300, 210, 0.05, 0.18), "kill": self.make(420, 90, 0.16, 0.34, 0.35),
             "hurt": self.make(200, 60, 0.4, 0.55, 0.2), "pick": self.make(700, 1200, 0.14, 0.28),
             "block": self.make(1500, 1100, 0.06, 0.2, 0.2), "break": self.make(900, 120, 0.25, 0.45, 0.5),
+            "enemy_fire": self.make(240, 420, 0.12, 0.22, 0.15), "cancel": self.make(1100, 1500, 0.06, 0.22),
             "overheat": self.make(500, 90, 0.35, 0.4, 0.4),
-            "unlock": self.make(200, 1600, 0.6, 0.35), "jump": self.make(300, 520, 0.09, 0.14),
+            "unlock": self.make(200, 1600, 0.6, 0.35), "success": self.make(520, 1040, 0.25, 0.3), "jump": self.make(300, 520, 0.09, 0.14),
         }
 
     def make(self, start, end, seconds, volume, noise=0.0):
@@ -102,6 +103,9 @@ class Effects:
                 self.spray(x, y, 40, C.WHITE, 16)
             elif kind == "block":               # 총알이 방패에 튕겨 나간다
                 self.spray(x, y, 5, C.WHITE, 9, (-facing * 6, 4))
+            elif kind == "cancel":
+                self.spray(x, y, 10, C.WHITE, 9)
+                self.rings.append([x, y, 0.0, 0.18, 0.8])
             elif kind == "break":
                 self.spray(x + facing * -0.6, y, 22, C.WHITE, 13, (facing * 3, 4))
                 self.texts.append(["방패 깨짐", x, y + 2.0, 0.8, 0.8])

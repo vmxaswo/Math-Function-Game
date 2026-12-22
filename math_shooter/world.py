@@ -55,6 +55,16 @@ class Bullet:
         self.travelled += length
 
 
+@dataclass
+class EnemyShot:
+    """적의 총알. 쏜 순간의 주인공 위치를 향해 곧게 날아간다."""
+    x: float
+    y: float
+    vx: float
+    vy: float
+    life: float = C.SHOT_LIFE
+
+
 class World:
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
@@ -74,6 +84,8 @@ class World:
         self.shots = []             # 최근에 쏜 (시각, 함수)
         self.shields_broken = 0     # 0이면 아직 방패를 깨는 법을 모르는 것으로 보고 도움말을 띄운다
         self.bullets, self.items, self.events = [], [], []
+        self.enemy_shots = []
+        self.wall = math.inf        # 이보다 오른쪽으로 못 간다 (튜토리얼에서 쓴다)
         self.platforms = []         # (왼쪽 x, 오른쪽 x, 높이)
         self.next_platform, self.next_operator = 14.0, 16.0
         self.next_function = C.FUNCTION_FIRST
@@ -136,6 +148,8 @@ class World:
             self.fire()
         self._move_bullets(dt)
         self._move_enemies(dt)
+        self._enemy_guns(dt)
+        self._move_shots(dt)
         self._spawn(dt)
         self._pick_items(dt)
         self._extend_map()
@@ -144,7 +158,7 @@ class World:
         self.moving = controls.move != 0
         if controls.move:
             self.facing = controls.move
-        self.x = max(self.camera + 0.6, self.x + controls.move * C.RUN_SPEED * dt)
+        self.x = max(self.camera + 0.6, min(self.wall, self.x + controls.move * C.RUN_SPEED * dt))
         if controls.jump and self.on_ground:
             self.vy = C.JUMP_SPEED
             self._event("jump", self.x, self.y)
@@ -210,6 +224,12 @@ class World:
         if y < 0 or bullet.travelled > C.BULLET_RANGE or y > C.VIEW_TOP + 6:
             bullet.alive = False
             return
+        for shot in self.enemy_shots:           # 적의 총알과 부딪치면 둘 다 사라진다
+            if math.dist((x, y), (shot.x, shot.y)) <= bullet.radius + C.SHOT_RADIUS + 0.1:
+                self.enemy_shots.remove(shot)
+                bullet.alive = False
+                self._event("cancel", x, y)
+                return
         for enemy in self.enemies:
             if (enemy.alive and enemy not in bullet.ignore
                     and self.camera - 1 < enemy.x < self.camera + C.VIEW_W + 0.5
@@ -255,12 +275,43 @@ class World:
             children = enemy.update(dt, self.x)
             if len(self.enemies) + len(born) < C.MAX_ENEMIES:
                 born += children
-            if self.safe <= 0 and self._touches(enemy.x, enemy.y, enemy.radius * 0.8):
-                self.hp -= 1
-                self.safe = C.HURT_SAFE_TIME
-                self._event("hurt", self.x, self.y + 1)
+            if self._touches(enemy.x, enemy.y, enemy.radius * 0.8):
+                self._hurt()
         self.enemies = [e for e in self.enemies + born
                         if self.camera - 4 < e.x < self.camera + C.VIEW_W + 6]
+
+    def _hurt(self):
+        if self.safe <= 0:
+            self.hp -= 1
+            self.safe = C.HURT_SAFE_TIME
+            self._event("hurt", self.x, self.y + 1)
+
+    def _enemy_guns(self, dt):
+        for enemy in self.enemies:
+            seen = self.camera < enemy.x < self.camera + C.VIEW_W
+            if not enemy.gun or not seen or abs(enemy.x - self.x) > C.GUN_RANGE:
+                continue
+            enemy.reload -= dt
+            if enemy.reload <= 0:
+                enemy.reload = C.GUN_EVERY
+                angle = enemy.gun_angle(self.x, self.y + 0.9)
+                cos, sin = enemy.reach * math.cos(angle), enemy.reach * math.sin(angle)
+                self.enemy_shots.append(EnemyShot(enemy.x + cos, enemy.y + sin,
+                                                  C.SHOT_SPEED * math.cos(angle),
+                                                  C.SHOT_SPEED * math.sin(angle)))
+                self._event("enemy_fire", enemy.x + cos, enemy.y + sin)
+
+    def _move_shots(self, dt):
+        kept = []
+        for shot in self.enemy_shots:
+            shot.x += shot.vx * dt
+            shot.y += shot.vy * dt
+            shot.life -= dt
+            if self._touches(shot.x, shot.y, C.SHOT_RADIUS):
+                self._hurt()
+            elif shot.life > 0 and shot.y > 0:
+                kept.append(shot)
+        self.enemy_shots = kept
 
     def _touches(self, x, y, radius):
         """원과 주인공 사각형이 닿았는가: 사각형에서 가장 가까운 점까지의 거리로 잰다."""

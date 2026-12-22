@@ -166,6 +166,83 @@ class ShieldTest(unittest.TestCase):
         self.assertFalse(enemy.blocks(-1, 0))
 
 
+class EnemyGunTest(unittest.TestCase):
+    def armed(self, x=8):
+        w = empty_world()
+        enemy = Enemy("number", 9, x, 0.55, -1)
+        enemy.gun, enemy.speed, enemy.reload = True, 0, 0.01
+        w.enemies = [enemy]
+        return w
+
+    def test_shot_goes_where_player_was(self):
+        w = self.armed()
+        w.y = 3.0
+        w._enemy_guns(DT + 0.01)
+        shot = w.enemy_shots[0]
+        self.assertAlmostEqual(math.hypot(shot.vx, shot.vy), C.SHOT_SPEED)
+        self.assertAlmostEqual(shot.vy / shot.vx, (w.y + 0.9 - 0.55) / (w.x - 8))
+
+    def test_shot_hurts(self):
+        w = self.armed()
+        run(w, 1.5)
+        self.assertEqual((w.hp, w.enemy_shots), (C.PLAYER_HP - 1, []))
+
+    def test_my_bullet_cancels_shot(self):
+        w = self.armed(12)
+        run(w, 0.1)
+        w.fire()
+        run(w, 1.2)
+        self.assertEqual((w.hp, w.enemy_shots, w.enemies[0].value), (C.PLAYER_HP, [], 9))
+
+
+class TutorialTest(unittest.TestCase):
+    def test_new_player_can_be_drawn_before_first_update(self):
+        """튜토리얼이 끝난 바로 그 프레임에도 새 주인공을 그려야 한다."""
+        import pygame
+        from characters import PlayerArt
+        from ui import View
+        w = World(random.Random(1))
+        PlayerArt().draw(pygame.Surface((C.SCREEN_W, C.SCREEN_H)), w, View(w.camera))
+
+    def test_shield_hint_works_anywhere_on_platform(self):
+        from tutorial import STEPS, target
+        step = next(s for s in STEPS if "방패" in s.text)
+        left, right, height = step.platforms[0]
+        for i in range(11):
+            w = empty_world()
+            w.x, w.y = left - 0.2 + (right - left + 0.4) * i / 10, height   # 발판 끝 0.2칸까지 설 수 있다
+            w.platforms, w.enemies = list(step.platforms), [target(*step.targets[0])]
+            w.camera, w.current, w.coefs["linear"] = -9, "linear", -3.0
+            w.fire()
+            run(w, 0.6)
+            self.assertFalse(w.enemies[0].shield, w.x)
+
+    def test_can_be_finished_by_following_hints(self):
+        from tutorial import STEPS, Tutorial
+        t = Tutorial()
+        w, seen = t.world, set()
+        for frame in range(60 * 60):
+            seen.add(t.index)
+            on_top = w.y > 1
+            c = Controls(fire=t.index >= 2 and t.wait <= 0)
+            if t.index in (0, 1, 5) and not on_top:
+                c.move = 1 if w.x < -2 else 0
+                c.jump = t.index != 0 and w.x > -5
+            w.current = "linear" if t.index in (4, 5) else "constant"
+            goal = {3: 2.0, 4: 4.0, 5: -3.0}.get(t.index)
+            if t.index == 4:                    # 표적까지의 기울기에서 a를 구한다
+                goal = 5 * (6.85 - w.muzzle()[1]) / (8 - w.muzzle()[0])
+            w.coefs[w.current] = snap(goal or 0) if goal else w.coefs[w.current]
+            if goal is None and w.current == "constant":
+                w.coefs["constant"] = 0.0
+            w.update(DT, c)
+            t.update(DT)
+            if t.finished:
+                break
+        self.assertTrue(t.finished, t.index)
+        self.assertEqual(seen, set(range(len(STEPS))))
+
+
 class ArtTest(unittest.TestCase):
     def test_knee_keeps_bone_lengths(self):
         from art import bend
