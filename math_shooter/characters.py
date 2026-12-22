@@ -9,24 +9,52 @@ from art import Pen, bend, draw_scaled, outlined
 from enemies import SYMBOLS
 
 U = C.UNIT
-STRIDE = 2.7            # 두 걸음에 나아가는 거리(칸)
-STANCE = 0.36           # 한 주기 중 발이 땅을 딛는 비율. 0.5보다 작아서 두 발이 다 뜨는 순간이 있다
+STRIDE = 3.2            # 두 걸음에 나아가는 거리(칸)
+STEP_FRONT, STEP_BACK = 0.45, -0.35     # 발끝이 땅에 닿는 자리와 떨어지는 자리 (몸 기준)
+STANCE = (STEP_FRONT - STEP_BACK) / STRIDE      # 한 주기 중 발이 땅을 딛는 비율. 나머지는 떠 있다
+FOOT = 0.13             # 발목에서 발끝까지
 TURN_TIME = 0.12        # 돌아서는 데 걸리는 시간(초)
 IDLE_TAP = 3.0          # 이만큼 가만히 서 있으면 발끝을 까딱인다
 
 
-def foot_path(phase):
-    """달릴 때 한 발의 (앞뒤, 높이, 발끝 각도).
+# 발을 떼고 다시 디딜 때까지의 자세: (시각, 발목 x, 발목 높이, 발끝 각도)
+SWING = ((0.22, -0.56, 0.36, -1.5),     # 뒤로 차올리기
+         (0.46, -0.14, 0.45, -1.0),     # 접은 다리가 몸 밑을 지나기
+         (0.70, 0.34, 0.42, -0.2),      # 무릎을 앞으로 높이 들기
+         (0.88, 0.52, 0.17, 0.3))       # 앞으로 뻗기
 
-    딛는 동안은 몸이 나아간 만큼 뒤로 밀려 미끄러지지 않는다.
-    """
+
+def stance(phase):
+    """딛는 동안의 (발목 x, 높이, 발끝 각도). 발끝은 땅에 붙어 있고 뒤꿈치가 점점 들린다."""
+    tilt = -1.0 * (phase / STANCE) ** 2
+    toe = STEP_FRONT - STRIDE * phase           # 몸이 나아간 만큼 뒤로 밀린다
+    return toe - FOOT * math.cos(tilt), -FOOT * math.sin(tilt), tilt
+
+
+def foot_path(phase):
+    """달릴 때 한 발의 (앞뒤, 높이, 발끝 각도). 정해 둔 자세들을 삼차 곡선으로 부드럽게 잇는다."""
     phase %= 1
-    reach = STRIDE * STANCE / 2
-    if phase < STANCE:                          # 딛기
-        return reach - STRIDE * phase, 0.0, 0.0
-    t = (phase - STANCE) / (1 - STANCE)         # 뒤로 차올렸다가 앞으로 뻗기
-    x = -reach * math.cos(math.pi * t) - 0.16 * math.sin(math.pi * t) * (1 - t)
-    return x, 0.62 * math.sin(math.pi * t ** 0.75), -1.2 * (1 - t) + 0.35 * t
+    if phase < STANCE:
+        return stance(phase)
+    t = (phase - STANCE) / (1 - STANCE)
+    keys = [(0.0, *stance(STANCE)), *SWING, (1.0, *stance(0))]
+    n = next(i for i in range(len(keys) - 1) if t <= keys[i + 1][0])
+    start, end = keys[n], keys[n + 1]
+    gap = end[0] - start[0]
+    u = (t - start[0]) / gap
+    ground = -STRIDE * (1 - STANCE)             # 땅을 딛고 있을 때 발이 밀리는 빠르기
+
+    def speed(k, axis):
+        """자세 k를 지날 때의 빠르기: 앞뒤 자세를 이은 직선의 기울기"""
+        if k in (0, len(keys) - 1):
+            return ground if axis == 1 else 0.0
+        a, b = keys[k - 1], keys[k + 1]
+        return (b[axis] - a[axis]) / (b[0] - a[0])
+
+    # 양 끝의 값과 기울기가 정해진 삼차함수
+    return tuple((2 * u ** 3 - 3 * u ** 2 + 1) * start[k] + (3 * u ** 2 - 2 * u ** 3) * end[k]
+                 + gap * ((u ** 3 - 2 * u ** 2 + u) * speed(n, k) + (u ** 3 - u ** 2) * speed(n + 1, k))
+                 for k in (1, 2, 3))
 
 
 def mix(a, b, t):
@@ -124,15 +152,21 @@ class PlayerArt:
         return landed
 
     # ── 자세 (몸 기준 칸 좌표, 앞이 +x) ──
+    def bounce(self):
+        """달릴 때 몸이 오르내린 정도.
+
+        발을 딛는 가운데서 가장 낮고, 두 발이 뜬 가운데서 가장 높다. 한 주기에 두 번이라 4π이다.
+        """
+        return -0.05 * self.run * math.cos(4 * math.pi * (self.phase - STANCE / 2))
+
     def body(self, world):
         """(엉덩이, 허리, 목, 머리)의 위치"""
-        # 발을 딛는 가운데서 가장 낮고, 두 발이 뜬 가운데서 가장 높다. 한 주기에 두 번이라 4π이다.
-        bounce = -0.055 * self.run * math.cos(4 * math.pi * (self.phase - STANCE / 2))
+        bounce = self.bounce()
         still = (1 - self.run) * (1 - self.air)
         breath = 0.016 * still * math.sin(self.time * 2.4)
         low, lean = 1 - self.crouch.value, self.lean.value
         hip = (-0.45 * self.crouch.value + 0.025 * still * math.sin(self.time * 1.2),
-               0.72 * low + bounce)
+               (0.72 + 0.07 * self.run) * low + bounce)
         neck = (0.02 + lean * 0.9 - 0.10 * self.flinch, hip[1] + 0.50 * (0.4 + 0.6 * low) + breath)
         # 허리는 기울기가 바뀔 때 반대쪽으로 휜다.
         waist = ((hip[0] + neck[0]) / 2 - 0.05 - 0.020 * self.lean.speed + 0.10 * self.flinch,
@@ -192,12 +226,16 @@ class PlayerArt:
         if self.scarf is None:                  # 막 시작해서 아직 한 번도 움직이지 않았다
             self.move_scarf(0, world)
         self.draw_leg(pen, px, hip, self.foot(world, 1))
-        pen.line([((x - world.x) * U, -(y - world.y) * U) for x, y in self.scarf], 9, C.WHITE, 3)
+        # 달릴 때는 끝으로 갈수록 크게 물결친다.
+        wave = [0.022 * self.run * i * math.sin(self.time * 17 - i * 1.1) for i in range(len(self.scarf))]
+        pen.line([((x - world.x) * U, -(y - world.y + up) * U)
+                  for (x, y), up in zip(self.scarf, wave)], 9, C.WHITE, 2)
         pen.line([px(p) for p in curve(hip, waist, neck)], 8, C.WHITE)
         self.draw_leg(pen, px, hip, self.foot(world, 0))
         pen.dot(px(head), 11.5, C.WHITE)
         pen.line([px((neck[0] - 0.07, neck[1] + 0.03)), px((neck[0] + 0.09, neck[1] + 0.03))], 5, C.BLACK)
         muzzle, angle = self.gun()
+        muzzle = muzzle[0], muzzle[1] + self.bounce()       # 들고 뛰는 총도 몸과 함께 오르내린다
         self.draw_arms(pen, (wide * neck[0], neck[1] - 0.08), muzzle, angle)
         pen.stamp(surface, view(world.x, world.y))
         rise = 0.10 * self.recoil * (1 if self.turn > 0 else -1)        # 반동으로 총구가 들린다
@@ -208,7 +246,7 @@ class PlayerArt:
         x, y, tilt = foot
         knee = bend(hip, (x, y), 0.42, 0.43, 1)
         pen.line([px(hip), px(knee), px((x, y))], 7, C.WHITE)
-        pen.line([px((x, y)), px((x + 0.13 * math.cos(tilt), max(0, y + 0.13 * math.sin(tilt))))], 6, C.WHITE)
+        pen.line([px((x, y)), px((x + FOOT * math.cos(tilt), max(0, y + FOOT * math.sin(tilt))))], 6, C.WHITE)
 
     def draw_arms(self, pen, shoulder, muzzle, angle):
         """두 손으로 총의 뒤쪽을 받친다."""

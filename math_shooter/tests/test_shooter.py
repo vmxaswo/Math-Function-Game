@@ -288,16 +288,22 @@ class ArtTest(unittest.TestCase):
 
     def test_foot_does_not_slide(self):
         """딛는 동안 발이 뒤로 밀리는 거리 = 몸이 나아간 거리"""
-        from characters import STRIDE, foot_path
-        near, far = foot_path(0.1), foot_path(0.3)
-        self.assertAlmostEqual(near[0] - far[0], 0.2 * STRIDE)
-        self.assertEqual((near[1], far[1]), (0, 0))
+        from characters import FOOT, STANCE, STRIDE, foot_path
+
+        def toe(phase):
+            x, y, tilt = foot_path(phase)
+            return x + FOOT * math.cos(tilt), y + FOOT * math.sin(tilt)
+        near, far = toe(0.02), toe(STANCE - 0.02)
+        self.assertAlmostEqual(near[0] - far[0], (STANCE - 0.04) * STRIDE)
+        self.assertAlmostEqual(near[1], 0)
+        self.assertAlmostEqual(far[1], 0)
 
     def test_foot_path_has_no_jumps(self):
         from characters import foot_path
         steps = [foot_path(i / 500) for i in range(501)]
         for a, b in zip(steps, steps[1:]):
             self.assertLess(math.dist(a[:2], b[:2]), 0.05)
+            self.assertGreaterEqual(b[1], -1e-9)            # 땅을 파고들지 않는다
 
     def test_gun_picture_matches_real_muzzle(self):
         """돌아서는 도중에 쏴도 그림의 총구와 총알이 나가는 자리가 같다."""
